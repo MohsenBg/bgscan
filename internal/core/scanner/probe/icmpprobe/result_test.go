@@ -412,30 +412,6 @@ func TestSchema(t *testing.T) {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "icmp")
 	}
 
-	if len(Schema.Columns) != 4 {
-		t.Fatalf("len(Schema.Columns) = %d, want %d", len(Schema.Columns), 4)
-	}
-
-	wantCols := []struct {
-		name  string
-		width int
-	}{
-		{"Target", 60},
-		{"Latency", 20},
-		{"Tries", 10},
-		{"Mode", 10},
-	}
-
-	for i, want := range wantCols {
-		if Schema.Columns[i].Name != want.name {
-			t.Fatalf("Schema.Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, want.name)
-		}
-
-		if Schema.Columns[i].Width != want.width {
-			t.Fatalf("Schema.Columns[%d].Width = %d, want %d", i, Schema.Columns[i].Width, want.width)
-		}
-	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}

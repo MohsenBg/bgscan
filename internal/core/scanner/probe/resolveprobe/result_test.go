@@ -37,25 +37,6 @@ func TestSchema(t *testing.T) {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "dns_resolver")
 	}
 
-	if len(Schema.Columns) != 6 {
-		t.Fatalf("len(Schema.Columns) = %d, want %d", len(Schema.Columns), 6)
-	}
-
-	wantCols := []string{
-		"Target",
-		"Latency",
-		"Record Type",
-		"Tries",
-		"Rcode",
-		"DPI Check",
-	}
-
-	for i, want := range wantCols {
-		if Schema.Columns[i].Name != want {
-			t.Fatalf("Schema.Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, want)
-		}
-	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}

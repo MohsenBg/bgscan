@@ -408,27 +408,6 @@ func TestSchema_Fields(t *testing.T) {
 	if Schema.Directory != "xray" {
 		t.Errorf("Schema.Directory = %q, want %q", Schema.Directory, "xray")
 	}
-	if len(Schema.Columns) != 4 {
-		t.Fatalf("Schema.Columns len = %d, want 4", len(Schema.Columns))
-	}
-
-	wantCols := []struct {
-		name  string
-		width int
-	}{
-		{"Target", 40},
-		{"Latency", 20},
-		{"Download", 20},
-		{"Upload", 20},
-	}
-	for i, wc := range wantCols {
-		if Schema.Columns[i].Name != wc.name {
-			t.Errorf("Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, wc.name)
-		}
-		if Schema.Columns[i].Width != wc.width {
-			t.Errorf("Columns[%d].Width = %d, want %d", i, Schema.Columns[i].Width, wc.width)
-		}
-	}
 }
 
 // TestSchema_ParserNotNil covers the schema parser not nil scenario.

@@ -19,21 +19,14 @@ func joinConfigErrors(errs map[dns.Field]error) error {
 	return joined
 }
 
+const Name = "StormDNS"
+
 // Schema defines the database layout and parsing rules for StormDNS
 // probe outcomes.
 var Schema = result.ResultSchema{
-	Name:      "StormDNS",
+	Name:      Name,
 	Directory: "stormdns",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 35, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 20, ColumnType: result.ColumnDuration},
-		{Name: "Port", Width: 10},
-		{Name: "Query", Width: 15},
-		{Name: "Enc", Width: 15},
-	},
-
-	Parser: parseStormDNSResult,
+	Parser:    parseStormDNSResult,
 }
 
 // StormDNSResult holds the outcome of a single StormDNS tunnel probe.
@@ -55,6 +48,9 @@ func (r StormDNSResult) Key() string { return r.Entry.Key() }
 func (r StormDNSResult) KeyType() target.Kind {
 	return target.KindIP
 }
+
+// Host returns the target's dialable host, for display.
+func (r StormDNSResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and rs point at the same target.
 func (r StormDNSResult) Equal(rs result.Result) bool {

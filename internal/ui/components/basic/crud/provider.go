@@ -14,7 +14,7 @@ type Source[T any] interface {
 	Name() string
 
 	// Columns returns the table columns.
-	Columns() []table.Column
+	Columns() []table.ColumnDef
 
 	// Load returns all items to show in the table.
 	Load() ([]T, error)

@@ -131,7 +131,13 @@ func (m *Model) open(mode ScanType) tea.Cmd {
 		// The scanner screen owns the scanner after the handoff, so
 		// OnClose must not close it.
 		m.closeScanner = false
-		return ui.OpenComponentCmd(scannerUi.New(m.session, scn))()
+		scnUi, err := scannerUi.New(m.session, scn)
+		if err != nil {
+			m.session.Env().Log.Error("Failed to create %s scanner ui: %v", mode, err)
+			return m.errorCmd("scanner error", err.Error())
+		}
+
+		return ui.OpenComponentCmd(scnUi)()
 	}
 }
 

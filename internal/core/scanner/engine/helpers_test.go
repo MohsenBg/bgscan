@@ -22,6 +22,7 @@ type mockResult struct {
 
 func (r *mockResult) Key() string          { return r.key }
 func (r *mockResult) KeyType() target.Kind { return target.KindIP }
+func (r *mockResult) Host() string         { return r.key }
 func (r *mockResult) ToRecord() []string   { return []string{r.key} }
 func (r *mockResult) Score() float64       { return r.score }
 func (r *mockResult) Equal(o result.Result) bool {
@@ -44,7 +45,6 @@ func mockResultSchema() result.ResultSchema {
 	return result.ResultSchema{
 		Name:      "mock",
 		Directory: "mock",
-		Columns:   []result.ColumnDef{{Name: "id", Width: 10}, {Name: "value", Width: 20}},
 		Parser:    mockResultParser,
 	}
 }
@@ -120,6 +120,7 @@ func (w *mockWriter) Close() error { w.stopCalled.Add(1); return w.stopErr }
 func (w *mockWriter) GetResultPath() string {
 	return w.resultPath
 }
+
 func (w *mockWriter) Write(r result.Result) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

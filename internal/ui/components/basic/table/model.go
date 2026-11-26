@@ -17,17 +17,35 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
 
-	"github.com/MohsenBg/bgscan/internal/core/result"
 	"github.com/MohsenBg/bgscan/internal/core/speedtest"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/help"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/keys"
-	"github.com/MohsenBg/bgscan/internal/ui/shared/meter"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
 )
 
+// ColumnDef describes a single column in a  table.
+type ColumnDef struct {
+	Title      string
+	ColumnType ColumnType
+	Width      uint8 // parentage
+}
+
+// ColumnType classifies the semantic content of a column.
+// The zero value is plain text.
+type ColumnType uint8
+
+const (
+	// ColumnText marks plain, unstyled columns.
+	ColumnText ColumnType = iota
+	// ColumnHost marks the results' key column; copyable, never styled.
+	ColumnHost
+	// ColumnDuration marks latency measurements; styled by quality tier.
+	ColumnDuration
+	// ColumnBandwidth marks throughput measurements; reserved for tiering.
+	ColumnBandwidth
+)
+
 type (
-	// Column is an alias for the bubbles table column type.
-	Column = table.Column
 	// Row is an alias for the bubbles table row type.
 	Row = table.Row
 )
@@ -62,9 +80,11 @@ type Model struct {
 	additionalShortHints []keys.Hint
 	additionalLongHints  []keys.Hint
 
-	originalCols []Column
-	originalRows []Row
-	colTypes     []result.ColumnType
+	columns []ColumnDef
+	rows    []Row
+
+	// displayIdx maps each visible row back to its index in rows.
+	displayIdx []int
 
 	width     int // 0 means use layout
 	height    int // 0 means use layout
@@ -102,18 +122,13 @@ func WithTitle(title string) Option {
 }
 
 // WithColumns sets the table columns.
-func WithColumns(cols []Column) Option {
-	return func(m *Model) { m.originalCols = slices.Clone(cols) }
-}
-
-// WithColumnTypes assigns a semantic type per column, by index.
-func WithColumnTypes(types ...result.ColumnType) Option {
-	return func(m *Model) { m.colTypes = slices.Clone(types) }
+func WithColumns(cols []ColumnDef) Option {
+	return func(m *Model) { m.columns = slices.Clone(cols) }
 }
 
 // WithRows sets the initial rows.
 func WithRows(rows []Row) Option {
-	return func(m *Model) { m.originalRows = cloneRows(rows) }
+	return func(m *Model) { m.rows = cloneRows(rows) }
 }
 
 // WithWidth sets an explicit width. Zero means use layout.
@@ -212,10 +227,10 @@ func New(env *ui.Env, opts ...Option) *Model {
 	)
 
 	m.bubble = table.New(
-		table.WithColumns(m.originalCols),
-		table.WithRows(m.originalRows),
+		table.WithColumns(m.scaledColumns()),
+		table.WithRows(m.rows),
 		table.WithFocused(true),
-		table.WithHeight(max(1, len(m.originalRows))),
+		table.WithHeight(max(1, len(m.rows))),
 		table.WithWidth(m.tableWidthLocked()),
 	)
 
@@ -309,6 +324,25 @@ func (m *Model) SelectedIndex() int {
 	return m.bubble.Cursor()
 }
 
+// SelectedSourceIndex returns the load-order index of the selected row, or
+// -1 when empty or loading. Unlike SelectedIndex it stays correct while the
+// table is filtered or sorted, so callers holding a parallel load-order slice
+// can index it safely.
+func (m *Model) SelectedSourceIndex() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	rows := m.bubble.Rows()
+	idx := m.bubble.Cursor()
+	if m.loading || idx < 0 || idx >= len(rows) {
+		return -1
+	}
+	if len(m.displayIdx) == len(rows) {
+		return m.displayIdx[idx]
+	}
+	return idx
+}
+
 // VisibleRowCount returns the number of rows currently visible after
 // filtering and sorting. It returns 0 while loading.
 func (m *Model) VisibleRowCount() int {
@@ -326,7 +360,7 @@ func (m *Model) TotalRowCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return len(m.originalRows)
+	return len(m.rows)
 }
 
 // GotoTop moves the cursor to the first visible row.
@@ -410,7 +444,7 @@ func (m *Model) AppendRow(row Row) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.originalRows = append(m.originalRows, slices.Clone(row))
+	m.rows = append(m.rows, slices.Clone(row))
 	m.refreshDisplayLocked(false)
 }
 
@@ -420,7 +454,7 @@ func (m *Model) SetRows(rows []Row) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.originalRows = cloneRows(rows)
+	m.rows = cloneRows(rows)
 	m.refreshDisplayLocked(false)
 }
 
@@ -437,7 +471,7 @@ func (m *Model) SetSort(col int, asc bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if col < 0 || col >= len(m.originalCols) || m.unsortable[col] {
+	if col < 0 || col >= len(m.columns) || m.unsortable[col] {
 		m.clearSortLocked()
 		return
 	}
@@ -462,7 +496,7 @@ func (m *Model) clearSortLocked() {
 
 // nextSortableCol returns the first sortable column index >= start, or -1 if none.
 func (m *Model) nextSortableCol(start int) int {
-	for col := max(0, start); col < len(m.originalCols); col++ {
+	for col := max(0, start); col < len(m.columns); col++ {
 		if !m.unsortable[col] {
 			return col
 		}
@@ -524,40 +558,38 @@ func (m *Model) clearFilterLocked() {
 
 // refreshDisplayLocked pushes the sorted and filtered snapshot to the table.
 func (m *Model) refreshDisplayLocked(resetCursor bool) {
-	m.bubble.SetRows(m.displayRowsLocked())
+	rows, idx := m.displayRowsLocked()
+	m.displayIdx = idx
+	m.bubble.SetRows(rows)
 	if resetCursor {
 		m.bubble.GotoTop()
 	}
 	m.updateTableSizeLocked()
 }
 
-// displayRowsLocked returns the load-order snapshot with active filter and
-// sort applied. Sort order is stable. It must be called with m.mu held.
-func (m *Model) displayRowsLocked() []Row {
+// displayRowsLocked returns the load-order snapshot with the active filter
+// and sort applied, plus a slice mapping each visible row back to its index
+// in m.rows. Sort order is stable. It must be called with m.mu held.
+func (m *Model) displayRowsLocked() ([]Row, []int) {
 	needle := strings.ToLower(m.filterValue())
 	if m.sortCol < 0 && needle == "" {
-		return m.originalRows
+		return m.rows, nil
 	}
 
 	// Filter before sorting to avoid sorting rows that will be discarded.
-	var rows []Row
-	if needle != "" {
-		rows = make([]Row, 0, len(m.originalRows))
-		for _, r := range m.originalRows {
-			if rowMatches(r, needle) {
-				rows = append(rows, r)
-			}
+	idx := make([]int, 0, len(m.rows))
+	for i, r := range m.rows {
+		if needle == "" || rowMatches(r, needle) {
+			idx = append(idx, i)
 		}
-	} else {
-		rows = slices.Clone(m.originalRows)
 	}
 
 	if m.sortCol >= 0 {
 		col, asc := m.sortCol, m.sortAsc
 		compare := m.comparator(col)
 
-		slices.SortStableFunc(rows, func(a, b Row) int {
-			c := compare(cellAt(a, col), cellAt(b, col))
+		slices.SortStableFunc(idx, func(a, b int) int {
+			c := compare(cellAt(m.rows[a], col), cellAt(m.rows[b], col))
 			if !asc {
 				return -c
 			}
@@ -565,7 +597,12 @@ func (m *Model) displayRowsLocked() []Row {
 		})
 	}
 
-	return rows
+	rows := make([]Row, len(idx))
+	for i, src := range idx {
+		rows[i] = m.rows[src]
+	}
+
+	return rows, idx
 }
 
 // rowMatches reports whether any cell contains needle case-insensitively.
@@ -621,21 +658,21 @@ func compareCells(a, b string) int {
 }
 
 // columnType reports the semantic type of a column.
-func (m *Model) columnType(col int) result.ColumnType {
-	if col < 0 || col >= len(m.colTypes) {
-		return result.ColumnText
+func (m *Model) columnType(col int) ColumnType {
+	if col < 0 || col >= len(m.columns) {
+		return ColumnText
 	}
-	return m.colTypes[col]
+	return m.columns[col].ColumnType
 }
 
 // comparator picks the sort function for a column by its declared type.
 func (m *Model) comparator(col int) func(a, b string) int {
 	switch m.columnType(col) {
-	case result.ColumnHost:
+	case ColumnHost:
 		return sortIP
-	case result.ColumnDuration:
+	case ColumnDuration:
 		return sortDuration
-	case result.ColumnBandwidth:
+	case ColumnBandwidth:
 		return sortBandwidth
 	default:
 		return compareCells
@@ -677,7 +714,7 @@ var (
 	)
 
 	sortDuration = typedCompare(
-		meter.Duration,
+		CellDuration,
 		cmp.Compare[time.Duration],
 	)
 
@@ -711,16 +748,19 @@ func cloneRows(rows []Row) []Row {
 
 // scaledColumns distributes content width across columns proportionally.
 // It must be called with m.mu held.
-func (m *Model) scaledColumns() []Column {
-	if len(m.originalCols) == 0 {
+func (m *Model) scaledColumns() []table.Column {
+	if len(m.columns) == 0 {
 		return nil
 	}
 
-	out := slices.Clone(m.originalCols)
+	out := make([]table.Column, 0, len(m.columns))
+	for _, c := range m.columns {
+		out = append(out, table.Column{Title: c.Title, Width: int(c.Width)})
+	}
 
 	total := 0
 	for _, c := range out {
-		total += c.Width
+		total += int(c.Width)
 	}
 	if total <= 0 {
 		return out
@@ -757,7 +797,7 @@ func (m *Model) scaledColumns() []Column {
 func (m *Model) updateTableSizeLocked() {
 	m.dirty = true
 
-	if len(m.originalCols) == 0 {
+	if len(m.columns) == 0 {
 		return
 	}
 
@@ -835,4 +875,37 @@ func (m *Model) filterValue() string {
 
 func (m *Model) renderLoading() string {
 	return fmt.Sprintf("%s %s", m.loadingMessage, m.spinner.View())
+}
+
+// CellDuration parses the duration format produced by result.FormatDuration.
+// It reports false for empty cells, the "-" placeholder, and values it
+// cannot parse.
+func CellDuration(cell string) (time.Duration, bool) {
+	cell = strings.TrimSpace(cell)
+	if cell == "" || cell == "-" {
+		return 0, false
+	}
+
+	var unit time.Duration
+
+	switch {
+	case strings.HasSuffix(cell, "µs"):
+		unit = time.Microsecond
+		cell = strings.TrimSuffix(cell, "µs")
+	case strings.HasSuffix(cell, "ms"):
+		unit = time.Millisecond
+		cell = strings.TrimSuffix(cell, "ms")
+	case strings.HasSuffix(cell, "s"):
+		unit = time.Second
+		cell = strings.TrimSuffix(cell, "s")
+	default:
+		return 0, false
+	}
+
+	value, err := strconv.ParseFloat(strings.TrimSpace(cell), 64)
+	if err != nil {
+		return 0, false
+	}
+
+	return time.Duration(value * float64(unit)), true
 }

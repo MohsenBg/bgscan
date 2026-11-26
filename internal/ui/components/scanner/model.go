@@ -7,7 +7,7 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/scanner"
 	logview "github.com/MohsenBg/bgscan/internal/ui/components/basic/logview"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/tabs"
-	"github.com/MohsenBg/bgscan/internal/ui/components/tables/ipviewer"
+	"github.com/MohsenBg/bgscan/internal/ui/components/tables/content"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/dialog"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/keys"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
@@ -51,7 +51,7 @@ type Model struct {
 }
 
 // New builds the scanner model and wires stage hooks for progress/result updates.
-func New(session *ui.Session, scanner scanner.Scanner) *Model {
+func New(session *ui.Session, scanner scanner.Scanner) (*Model, error) {
 	stages := scanner.GetStages()
 	n := len(stages)
 
@@ -65,7 +65,10 @@ func New(session *ui.Session, scanner scanner.Scanner) *Model {
 
 	tabsList := make([]tabs.Tab[int], n)
 	for i, stage := range stages {
-		s := newScanStage(session.Env(), i, stage)
+		s, err := newScanStage(session.Env(), i, stage)
+		if err != nil {
+			return nil, err
+		}
 		tabsList[i] = tabs.NewTab(stage.Probe.Schema().Name, i)
 		m.stages[i] = s
 	}
@@ -76,7 +79,7 @@ func New(session *ui.Session, scanner scanner.Scanner) *Model {
 	}, tabs.WithSlideAccent[int]())
 
 	m.updateLayout()
-	return m
+	return m, nil
 }
 
 // ID returns the component ID assigned at creation.
@@ -164,19 +167,18 @@ func (m *Model) openLogViewer() tea.Cmd {
 	}
 }
 
-func createIPViewer(env *ui.Env, schema result.ResultSchema) ui.Component {
+func createcontent(env *ui.Env, schema result.ResultSchema) (ui.Component, error) {
 	k := env.Keys
-	viewer := ipviewer.New(env, "", nil, schema,
-		ipviewer.WithMaxRow(env.Settings.MaxRow),
-		ipviewer.WithFiltering(false),
-		ipviewer.WithShortHints(
+	return content.New(env, "", nil, schema,
+		content.WithMaxRow(env.Settings.MaxRow),
+		content.WithFiltering(false),
+		content.WithShortHints(
 			keys.Short(k.Nav.NextTab, k.Scan.TogglePause, k.Scan.ToggleLogs)...,
 		),
-		ipviewer.WithLongHints(
+		content.WithLongHints(
 			keys.Long(k.Nav.NextTab, k.Scan.TogglePause, k.Scan.ToggleLogs)...,
 		),
 	)
-	return viewer
 }
 
 func pulseCmd() tea.Cmd {

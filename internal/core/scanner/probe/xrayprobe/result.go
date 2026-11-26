@@ -9,19 +9,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "Xray"
+
 // Schema defines the output format and parsing logic for Xray probe results.
 var Schema = result.ResultSchema{
-	Name:      "Xray",
+	Name:      Name,
 	Directory: "xray",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 40, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 20, ColumnType: result.ColumnDuration},
-		{Name: "Download", Width: 20, ColumnType: result.ColumnBandwidth},
-		{Name: "Upload", Width: 20, ColumnType: result.ColumnBandwidth},
-	},
-
-	Parser: parseXrayResult,
+	Parser:    parseXrayResult,
 }
 
 // XrayResult holds the outcome of a single Xray probe.
@@ -52,6 +46,9 @@ func (r XrayResult) ToRecord() []string {
 		r.Upload.String(),
 	)
 }
+
+// Host returns the target's dialable host, for display.
+func (r XrayResult) Host() string { return r.Entry.Host() }
 
 // Score calculates a weighted performance metric where lower latency and
 // higher throughput yield a higher score.

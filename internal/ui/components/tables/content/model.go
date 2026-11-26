@@ -1,19 +1,31 @@
-// Package ipviewer shows scan results in a table built from a result
+// Package content shows scan results in a table built from a result
 // schema. It colors metric cells by tier, caps the rows shown at maxRow,
 // and copies the selected row's host value to the clipboard when the
 // user presses enter.
-package ipviewer
+package content
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/dnsttprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/httpprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/icmpprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/masterdnsprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/resolveprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/slipstreamprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/stormdnsprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/tcpprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/thefeedprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/vaydnsprobe"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/xrayprobe"
+	"github.com/MohsenBg/bgscan/internal/core/target"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/table"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/keys"
-	"github.com/MohsenBg/bgscan/internal/ui/shared/meter"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,6 +40,7 @@ type Model struct {
 	width  int
 	height int
 	table  ui.Component
+	cols   []table.ColumnDef
 	rows   []table.Row
 	schema result.ResultSchema
 	env    *ui.Env
@@ -82,8 +95,8 @@ func WithFiltering(enabled bool) Option {
 // ID returns the component ID assigned at creation.
 func (m *Model) ID() ui.ComponentID { return m.id }
 
-// Name returns the component display name.
-func (m *Model) Name() string { return m.name }
+// Title returns the component display name.
+func (m *Model) Title() string { return m.name }
 
 // OnClose runs when the component closes. It has nothing to clean up and
 // returns nil.
@@ -95,13 +108,18 @@ func (m *Model) Mode() ui.KeyMode { return m.table.Mode() }
 // Init starts the underlying table and returns its first command.
 func (m *Model) Init() tea.Cmd { return m.table.Init() }
 
+// Name implements [ui.Component].
+func (m *Model) Name() string {
+	return m.name
+}
+
 // New creates a result table with columns taken from schema and fills it
 // with rows. The row cap comes from the environment settings, or the
 // default cap when the setting is zero, unless WithMaxRow overrides it.
-func New(env *ui.Env, name string, rows []result.Result, schema result.ResultSchema, opts ...Option) *Model {
-	cols := make([]table.Column, 0, len(schema.Columns))
-	for _, col := range schema.Columns {
-		cols = append(cols, table.Column{Title: col.Name, Width: col.Width})
+func New(env *ui.Env, name string, rows []result.Result, schema result.ResultSchema, opts ...Option) (*Model, error) {
+	cols, err := columnsForResult(schema)
+	if err != nil {
+		return nil, err
 	}
 
 	maxRows := env.Settings.MaxRow
@@ -113,6 +131,7 @@ func New(env *ui.Env, name string, rows []result.Result, schema result.ResultSch
 		id:     ui.NewComponentID(),
 		name:   name,
 		maxRow: maxRows,
+		cols:   cols,
 		env:    env,
 		schema: schema,
 	}
@@ -125,13 +144,7 @@ func New(env *ui.Env, name string, rows []result.Result, schema result.ResultSch
 		table.WithColumns(cols),
 		table.WithRows([]table.Row{}),
 	}
-	if len(cols) > 0 {
-		types := make([]result.ColumnType, len(cols))
-		for i, c := range schema.Columns {
-			types[i] = c.ColumnType
-		}
-		tableOpts = append(tableOpts, table.WithColumnTypes(types...))
-	}
+
 	if m.width > 0 {
 		tableOpts = append(tableOpts, table.WithMaxWidth(m.width))
 	}
@@ -153,7 +166,7 @@ func New(env *ui.Env, name string, rows []result.Result, schema result.ResultSch
 
 	m.table = table.New(env, tableOpts...)
 	m.updateRows(rows)
-	return m
+	return m, nil
 }
 
 // SetRows replaces the results shown in the table. Rows past the row
@@ -193,7 +206,11 @@ func (m *Model) updateRows(rows []result.Result) {
 	limit := min(len(rows), int(m.maxRow))
 	newRows := make([]table.Row, 0, limit)
 	for _, r := range rows[:limit] {
-		newRows = append(newRows, m.colorRow(r.ToRecord()))
+		rec, err := rowForResult(r)
+		if err != nil {
+			continue
+		}
+		newRows = append(newRows, m.colorRow(rec))
 	}
 
 	if len(newRows) == len(m.rows) && slicesEqual(newRows, m.rows) {
@@ -209,13 +226,14 @@ func (m *Model) updateRows(rows []result.Result) {
 // tier color. Cells with no rule or no measurement are left untouched.
 func (m *Model) colorRow(rec []string) table.Row {
 	for i, cell := range rec {
-		if i >= len(m.schema.Columns) {
+		if i >= len(m.cols) {
 			break
 		}
 
-		c := m.env.Theme.TierColor(
-			meter.Resolve(m.schema.Name, m.schema.Columns[i].ColumnType, cell),
-		)
+		tire := Resolve(m.schema.Name, m.cols[i].ColumnType, cell)
+
+		c := tire.tierColor(&m.env.Theme)
+
 		if c == nil {
 			continue
 		}
@@ -241,9 +259,9 @@ func keepRowBackground(styled string) string {
 
 // ipColumn returns the schema index of the results' key column.
 // Falls back to 0; every schema declares that column first.
-func (m *Model) ipColumn() int {
-	for i, c := range m.schema.Columns {
-		if c.ColumnType == result.ColumnHost {
+func (m *Model) hostColumn() int {
+	for i, c := range m.cols {
+		if c.ColumnType == table.ColumnHost {
 			return i
 		}
 	}
@@ -266,4 +284,119 @@ func slicesEqual(a, b []table.Row) bool {
 		}
 	}
 	return true
+}
+
+func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
+	switch schema.Name {
+	case icmpprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 60, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 20, ColumnType: table.ColumnDuration},
+			{Title: "Tries", Width: 10},
+			{Title: "Mode", Width: 10},
+		}, nil
+
+	case tcpprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 50, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 10, ColumnType: table.ColumnDuration},
+			{Title: "Port", Width: 10},
+			{Title: "Tries", Width: 10},
+		}, nil
+
+	case httpprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 39, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 19, ColumnType: table.ColumnDuration},
+			{Title: "Status", Width: 12},
+			{Title: "Version", Width: 20},
+			{Title: "TLS", Width: 10},
+		}, nil
+
+	case resolveprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Record Type", Width: 12},
+			{Title: "Tries", Width: 8},
+			{Title: "Rcode", Width: 8},
+			{Title: "DPI Check", Width: 12},
+		}, nil
+
+	case xrayprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 40, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 20, ColumnType: table.ColumnDuration},
+			{Title: "Download", Width: 20, ColumnType: table.ColumnBandwidth},
+			{Title: "Upload", Width: 20, ColumnType: table.ColumnBandwidth},
+		}, nil
+
+	case vaydnsprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 40, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Port", Width: 10},
+			{Title: "Transport", Width: 15},
+			{Title: "Auth", Width: 15},
+			{Title: "Proxy", Width: 15},
+		}, nil
+
+	case thefeedprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 30, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Domain", Width: 35},
+			{Title: "Mode", Width: 10},
+		}, nil
+
+	case stormdnsprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 20, ColumnType: table.ColumnDuration},
+			{Title: "Port", Width: 10},
+			{Title: "Query", Width: 15},
+			{Title: "Enc", Width: 15},
+		}, nil
+
+	case masterdnsprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Port", Width: 10},
+			{Title: "Enc", Width: 15},
+		}, nil
+
+	case dnsttprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 40, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Transport", Width: 15},
+			{Title: "Port", Width: 10},
+			{Title: "Auth", Width: 15},
+			{Title: "Proxy", Width: 15},
+		}, nil
+
+	case slipstreamprobe.Name:
+		return []table.ColumnDef{
+			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
+			{Title: "Port", Width: 10},
+			{Title: "Auth", Width: 20},
+			{Title: "Proxy", Width: 20},
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported result schema %s", schema.Name)
+	}
+}
+
+// rowForResult returns the UI table row for res: the target host followed by
+// the measurement fields from ToRecord(), with the target entry fields dropped.
+func rowForResult(res result.Result) ([]string, error) {
+	rec := res.ToRecord()
+	if len(rec) < target.EntryFieldCount {
+		return nil, fmt.Errorf("invalid record for %T: %d fields", res, len(rec))
+	}
+
+	return append([]string{res.Host()}, rec[target.EntryFieldCount:]...), nil
 }

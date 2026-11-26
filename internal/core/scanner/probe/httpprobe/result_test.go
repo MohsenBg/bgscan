@@ -484,33 +484,6 @@ func TestSchema_Fields(t *testing.T) {
 	}
 }
 
-// TestSchema_Columns covers schema columns.
-func TestSchema_Columns(t *testing.T) {
-	want := []struct {
-		name  string
-		width int
-	}{
-		{"Target", 39},
-		{"Latency", 19},
-		{"Status", 12},
-		{"Version", 20},
-		{"TLS", 10},
-	}
-
-	if len(Schema.Columns) != len(want) {
-		t.Fatalf("Columns len = %d, want %d", len(Schema.Columns), len(want))
-	}
-
-	for i, w := range want {
-		if Schema.Columns[i].Name != w.name {
-			t.Errorf("Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, w.name)
-		}
-		if Schema.Columns[i].Width != w.width {
-			t.Errorf("Columns[%d].Width = %d, want %d", i, Schema.Columns[i].Width, w.width)
-		}
-	}
-}
-
 // TestSchema_ParserNotNil covers schema parser not nil.
 func TestSchema_ParserNotNil(t *testing.T) {
 	if Schema.Parser == nil {

@@ -139,9 +139,6 @@ func TestHTTPProbe_Schema(t *testing.T) {
 	if s.Directory != "http" {
 		t.Errorf("Schema().Directory = %q, want %q", s.Directory, "http")
 	}
-	if len(s.Columns) != 5 {
-		t.Errorf("Schema().Columns len = %d, want 5", len(s.Columns))
-	}
 }
 
 // TestRun_Success_200 covers run success 200.

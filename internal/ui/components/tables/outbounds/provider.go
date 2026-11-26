@@ -26,8 +26,8 @@ func (s *source) Name() string {
 	return "outbound"
 }
 
-func (s *source) Columns() []table.Column {
-	return []table.Column{
+func (s *source) Columns() []table.ColumnDef {
+	return []table.ColumnDef{
 		{Title: "Name", Width: 30},
 		{Title: "Protocol", Width: 14},
 		{Title: "Network", Width: 14},

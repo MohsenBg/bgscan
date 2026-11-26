@@ -356,17 +356,6 @@ func TestSchema_Metadata(t *testing.T) {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "dnstt")
 	}
 
-	if len(Schema.Columns) != 6 {
-		t.Fatalf("len(Schema.Columns) = %d, want 6", len(Schema.Columns))
-	}
-
-	wantNames := []string{"Target", "Latency", "Transport", "Port", "Auth", "Proxy"}
-	for i, want := range wantNames {
-		if Schema.Columns[i].Name != want {
-			t.Fatalf("Schema.Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, want)
-		}
-	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}

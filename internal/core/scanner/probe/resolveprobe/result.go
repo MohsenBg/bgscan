@@ -9,21 +9,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "DNSResolver"
+
 // Schema defines the output format and parsing logic for DNS resolver probe results.
 var Schema = result.ResultSchema{
-	Name:      "DNSResolver",
+	Name:      Name,
 	Directory: "dns_resolver",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 35, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Record Type", Width: 12},
-		{Name: "Tries", Width: 8},
-		{Name: "Rcode", Width: 8},
-		{Name: "DPI Check", Width: 12},
-	},
-
-	Parser: parseResolverResult,
+	Parser:    parseResolverResult,
 }
 
 // ResolverResult represents the outcome of a single DNS resolver probe.
@@ -43,6 +35,9 @@ func (r ResolverResult) Key() string { return r.Entry.Key() }
 func (r ResolverResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r ResolverResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and other point at the same target.
 func (r ResolverResult) Equal(rs result.Result) bool {

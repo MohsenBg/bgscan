@@ -10,21 +10,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "DNSTT"
+
 // Schema defines the database layout and parsing rules for DNSTT probe outcomes.
 var Schema = result.ResultSchema{
-	Name:      "DNSTT",
+	Name:      Name,
 	Directory: "dnstt",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 40, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Transport", Width: 15},
-		{Name: "Port", Width: 10},
-		{Name: "Auth", Width: 15},
-		{Name: "Proxy", Width: 15},
-	},
-
-	Parser: parseDNSTTResult,
+	Parser:    parseDNSTTResult,
 }
 
 // DNSTTResult holds the outcome of a single DNSTT tunnel probe.
@@ -48,6 +40,9 @@ func (r DNSTTResult) Key() string { return "0:" + r.Entry.Key() }
 func (r DNSTTResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r DNSTTResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether rs has the same key as r.
 func (r DNSTTResult) Equal(rs result.Result) bool {

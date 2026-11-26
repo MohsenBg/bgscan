@@ -72,7 +72,6 @@ func TestResultRegistry_Register_DifferentDirectories(t *testing.T) {
 	s2 := ResultSchema{
 		Name:      "ports",
 		Directory: "ports_scan",
-		Columns:   []ColumnDef{{Name: "ip"}},
 		Parser:    func([]string) (Result, error) { return nil, nil },
 	}
 

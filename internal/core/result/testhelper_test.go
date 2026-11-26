@@ -23,6 +23,7 @@ func newMockResult(key string, score float64, record ...string) *mockResult {
 
 func (m *mockResult) Key() string          { return m.key }
 func (m *mockResult) KeyType() target.Kind { return m.keyType }
+func (m *mockResult) Host() string         { return m.key }
 func (m *mockResult) ToRecord() []string   { return m.record }
 func (m *mockResult) Score() float64       { return m.score }
 
@@ -37,7 +38,6 @@ func validSchema(t *testing.T) ResultSchema {
 	return ResultSchema{
 		Name:      "test",
 		Directory: "test",
-		Columns:   []ColumnDef{{Name: "key", Width: 20}, {Name: "score", Width: 10}},
 		Parser: func(record []string) (Result, error) {
 			if len(record) < 2 {
 				return nil, fmt.Errorf("expected 2 fields, got %d", len(record))

@@ -1,4 +1,4 @@
-package ipviewer
+package content
 
 // View renders the underlying table.
 func (m *Model) View() string {

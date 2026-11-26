@@ -11,7 +11,7 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/scanner/engine"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/progress"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/sparkline"
-	"github.com/MohsenBg/bgscan/internal/ui/components/tables/ipviewer"
+	"github.com/MohsenBg/bgscan/internal/ui/components/tables/content"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
 
 	tea "charm.land/bubbletea/v2"
@@ -71,17 +71,22 @@ type scanStage struct {
 }
 
 // newScanStage initializes a new scan stage with safe capacity limits.
-func newScanStage(env *ui.Env, idx int, cfg scanner.StageConfig) *scanStage {
+func newScanStage(env *ui.Env, idx int, cfg scanner.StageConfig) (*scanStage, error) {
 	maxIPs := int(env.Settings.MaxRow)
 	if maxIPs < 0 {
 		maxIPs = ui.DefaultMaxRow
+	}
+
+	table, err := createcontent(env, cfg.Probe.Schema())
+	if err != nil {
+		return nil, err
 	}
 
 	return &scanStage{
 		id:               idx,
 		cfg:              cfg,
 		maxIPs:           maxIPs,
-		table:            createIPViewer(env, cfg.Probe.Schema()),
+		table:            table,
 		progressBar:      progress.New(env),
 		panels:           newPanelsView(),
 		results:          make([]result.Result, 0, maxIPs),
@@ -90,12 +95,12 @@ func newScanStage(env *ui.Env, idx int, cfg scanner.StageConfig) *scanStage {
 		sparkline:        sparkline.New(env),
 		lastSparkUpdated: time.Now().Add(-1 * time.Second),
 		program:          env.Program,
-	}
+	}, nil
 }
 
-// ipViewer safely casts the generic table component to the specific IP viewer model.
-func (s *scanStage) ipViewer() *ipviewer.Model {
-	if viewer, ok := s.table.(*ipviewer.Model); ok {
+// content safely casts the generic table component to the specific IP viewer model.
+func (s *scanStage) content() *content.Model {
+	if viewer, ok := s.table.(*content.Model); ok {
 		return viewer
 	}
 	return nil
@@ -189,7 +194,7 @@ func (s *scanStage) mergeBatch() {
 
 	s.results = mergeSorted(s.results, batch, s.maxIPs)
 
-	if viewer := s.ipViewer(); viewer != nil {
+	if viewer := s.content(); viewer != nil {
 		viewer.SetRows(s.results)
 	}
 }
@@ -258,7 +263,7 @@ func (s *scanStage) setProgress(p engine.Progress) {
 
 // resize pushes width/height to the stage's table, progress bar and panels.
 func (s *scanStage) resize(w, h int) {
-	if viewer := s.ipViewer(); viewer != nil {
+	if viewer := s.content(); viewer != nil {
 		viewer.SetWidth(w)
 		viewer.SetHeight(h)
 	}

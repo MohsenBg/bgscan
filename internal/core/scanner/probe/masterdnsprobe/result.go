@@ -19,20 +19,14 @@ func joinConfigErrors(errs map[dns.Field]error) error {
 	return joined
 }
 
+const Name = "MasterDNS"
+
 // Schema defines the database layout and parsing rules for MasterDNS
 // probe outcomes.
 var Schema = result.ResultSchema{
-	Name:      "MasterDNS",
+	Name:      Name,
 	Directory: "masterdns",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 35, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Port", Width: 10},
-		{Name: "Enc", Width: 15},
-	},
-
-	Parser: parseMasterDNSResult,
+	Parser:    parseMasterDNSResult,
 }
 
 // MasterDNSResult holds the outcome of a single MasterDNS tunnel probe.
@@ -53,6 +47,9 @@ func (r MasterDNSResult) Key() string { return r.Entry.Key() }
 func (r MasterDNSResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r MasterDNSResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and rs point at the same target.
 func (r MasterDNSResult) Equal(rs result.Result) bool {

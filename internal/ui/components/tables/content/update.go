@@ -1,4 +1,4 @@
-package ipviewer
+package content
 
 import (
 	"fmt"
@@ -36,7 +36,7 @@ func (m *Model) copySelectedIP() tea.Cmd {
 		return nil
 	}
 
-	col := m.ipColumn()
+	col := m.hostColumn()
 	if col >= len(row) {
 		return nil
 	}

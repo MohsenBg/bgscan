@@ -38,30 +38,6 @@ func TestSchema(t *testing.T) {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "slipstream")
 	}
 
-	if len(Schema.Columns) != 5 {
-		t.Fatalf("len(Schema.Columns) = %d, want %d", len(Schema.Columns), 5)
-	}
-
-	wantCols := []struct {
-		name  string
-		width int
-	}{
-		{name: "Target", width: 35},
-		{name: "Latency", width: 15},
-		{name: "Port", width: 10},
-		{name: "Auth", width: 20},
-		{name: "Proxy", width: 20},
-	}
-
-	for i, want := range wantCols {
-		if Schema.Columns[i].Name != want.name {
-			t.Fatalf("Schema.Columns[%d].Name = %q, want %q", i, Schema.Columns[i].Name, want.name)
-		}
-		if Schema.Columns[i].Width != want.width {
-			t.Fatalf("Schema.Columns[%d].Width = %d, want %d", i, Schema.Columns[i].Width, want.width)
-		}
-	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}

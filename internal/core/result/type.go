@@ -15,7 +15,10 @@ type Result interface {
 	Key() string
 	// KeyType returns the type of key used to identify this result.
 	KeyType() target.Kind
-	// ToRecord converts the result to storable strings, in ColumnDefs order.
+	// Host returns the target's dialable host, for display.
+	Host() string
+	// ToRecord converts the result to storable strings, in Columns order.
+	// The first target.EntryFieldCount cells are the target entry.
 	ToRecord() []string
 	// Equal reports whether the other result is equivalent.
 	Equal(other Result) bool
@@ -26,33 +29,12 @@ type Result interface {
 // ResultParser converts stored record strings back into a Result.
 type ResultParser func(record []string) (Result, error)
 
-// ColumnDef describes a single column in a result table.
-type ColumnDef struct {
-	Name       string
-	Width      int        // Display width for formatted output.
-	ColumnType ColumnType // Semantic content type. The zero value is plain text.
-}
-
-// ColumnType classifies the semantic content of a column.
-// The zero value is plain text.
-type ColumnType uint8
-
-const (
-	// ColumnText marks plain, unstyled columns.
-	ColumnText ColumnType = iota
-	// ColumnHost marks the results' key column; copyable, never styled.
-	ColumnHost
-	// ColumnDuration marks latency measurements; styled by quality tier.
-	ColumnDuration
-	// ColumnBandwidth marks throughput measurements; reserved for tiering.
-	ColumnBandwidth
-)
-
 // ResultSchema describes the structure of a result type's storage.
+// Column layout, titles, and widths are a display concern and live in
+// the UI layer, next to the table that renders them.
 type ResultSchema struct {
 	Name      string
 	Directory string
-	Columns   []ColumnDef
 	Parser    ResultParser
 }
 

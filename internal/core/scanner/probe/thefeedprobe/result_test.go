@@ -26,9 +26,6 @@ func TestSchemaValidate(t *testing.T) {
 	if Schema.Directory != "thefeed" {
 		t.Errorf("schema directory = %q, want thefeed", Schema.Directory)
 	}
-	if len(Schema.Columns) != 4 {
-		t.Errorf("schema columns = %d, want 4", len(Schema.Columns))
-	}
 	if Schema.Parser == nil {
 		t.Fatal("schema parser must not be nil")
 	}

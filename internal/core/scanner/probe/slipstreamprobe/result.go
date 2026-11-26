@@ -10,20 +10,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "Slipstream"
+
 // Schema defines the output format and parsing logic for Slipstream probe results.
 var Schema = result.ResultSchema{
-	Name:      "Slipstream",
+	Name:      Name,
 	Directory: "slipstream",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 35, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Port", Width: 10},
-		{Name: "Auth", Width: 20},
-		{Name: "Proxy", Width: 20},
-	},
-
-	Parser: parseSlipstreamResult,
+	Parser:    parseSlipstreamResult,
 }
 
 // SlipstreamResult represents the outcome of a single Slipstream tunnel probe.
@@ -42,6 +35,9 @@ func (r SlipstreamResult) Key() string { return r.Entry.Key() }
 func (r SlipstreamResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r SlipstreamResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and other point at the same target.
 func (r SlipstreamResult) Equal(rs result.Result) bool {

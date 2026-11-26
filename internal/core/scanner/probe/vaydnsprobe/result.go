@@ -10,21 +10,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "VayDNS"
+
 // Schema defines the database layout and parsing rules for VayDNS probe outcomes.
 var Schema = result.ResultSchema{
-	Name:      "VayDNS",
+	Name:      Name,
 	Directory: "vaydns",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 40, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Port", Width: 10},
-		{Name: "Transport", Width: 15},
-		{Name: "Auth", Width: 15},
-		{Name: "Proxy", Width: 15},
-	},
-
-	Parser: parseVayDNSResult,
+	Parser:    parseVayDNSResult,
 }
 
 // VayDNSResult holds the outcome of a single VayDNS tunnel probe.
@@ -48,6 +40,9 @@ func (r VayDNSResult) Key() string { return r.Entry.Key() }
 func (r VayDNSResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r VayDNSResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether rs has the same key as r.
 func (r VayDNSResult) Equal(rs result.Result) bool {

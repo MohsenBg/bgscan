@@ -139,7 +139,7 @@ func (m *Model) renderFilter() string {
 		Render(fmt.Sprintf(
 			"%d / %d ",
 			len(m.bubble.Rows()),
-			len(m.originalRows),
+			len(m.rows),
 		))
 
 	style := m.filterStyle()
@@ -151,7 +151,7 @@ func (m *Model) renderFilter() string {
 // renderStatus draws the bottom border and status text, continuing the
 // table's rounded border.
 func (m *Model) renderStatus() string {
-	total := len(m.originalRows)
+	total := len(m.rows)
 
 	selected := 0
 	if !m.loading && total > 0 {

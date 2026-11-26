@@ -1,14 +1,13 @@
-// Package meter assigns quality tiers to latency and throughput metrics
-// displayed in result tables.
-package meter
+package content
 
 import (
-	"strconv"
+	"image/color"
 	"strings"
 	"time"
 
-	"github.com/MohsenBg/bgscan/internal/core/result"
 	"github.com/MohsenBg/bgscan/internal/core/speedtest"
+	"github.com/MohsenBg/bgscan/internal/ui/components/basic/table"
+	"github.com/MohsenBg/bgscan/internal/ui/theme"
 )
 
 // Tier represents a metric quality level.
@@ -33,13 +32,13 @@ const (
 
 // Resolve returns the quality tier for a metric cell. It returns
 // TierPlain for non-metric columns and for unknown probes.
-func Resolve(schema string, ctype result.ColumnType, cell string) Tier {
+func Resolve(schema string, ctype table.ColumnType, cell string) Tier {
 	schema = strings.ToLower(schema)
 
 	switch ctype {
-	case result.ColumnDuration:
+	case table.ColumnDuration:
 		return resolveDuration(schema, cell)
-	case result.ColumnBandwidth:
+	case table.ColumnBandwidth:
 		return resolveBandwidth(schema, cell)
 	default:
 		return TierPlain
@@ -52,7 +51,7 @@ func resolveDuration(schema, cell string) Tier {
 		return TierPlain
 	}
 
-	d, ok := Duration(cell)
+	d, ok := table.CellDuration(cell)
 	if !ok {
 		return TierFail
 	}
@@ -114,41 +113,36 @@ var latency = map[string][4]time.Duration{
 }
 
 // bandwidth defines descending minimum throughput thresholds:
-// {excellent, good, fair, poor}.
+// {excellent, good, fair, poor}. Keys are lowercased, matching the
+// schema name after Resolve normalizes it.
 var bandwidth = map[string][4]speedtest.BitsPerSec{
 	// Download and upload through the proxied connection.
 	"xray": {10 * speedtest.Mbps, 4 * speedtest.Mbps, 1 * speedtest.Mbps, 250 * speedtest.Kbps},
 }
 
-// Duration parses the duration format produced by result.FormatDuration.
-// It reports false for empty cells, the "-" placeholder, and values it
-// cannot parse.
-func Duration(cell string) (time.Duration, bool) {
-	cell = strings.TrimSpace(cell)
-	if cell == "" || cell == "-" {
-		return 0, false
+func fallback(c, alt color.Color) color.Color {
+	if c != nil {
+		return c
 	}
 
-	var unit time.Duration
+	return alt
+}
 
-	switch {
-	case strings.HasSuffix(cell, "µs"):
-		unit = time.Microsecond
-		cell = strings.TrimSuffix(cell, "µs")
-	case strings.HasSuffix(cell, "ms"):
-		unit = time.Millisecond
-		cell = strings.TrimSuffix(cell, "ms")
-	case strings.HasSuffix(cell, "s"):
-		unit = time.Second
-		cell = strings.TrimSuffix(cell, "s")
+func (tier Tier) tierColor(theme *theme.Theme) color.Color {
+	switch tier {
+	case TierFail:
+		return theme.Muted
+	case TierExcellent:
+		return fallback(theme.TierExcellent, theme.Success)
+	case TierGood:
+		return fallback(theme.TierGood, theme.Secondary)
+	case TierFair:
+		return fallback(theme.TierFair, theme.Warning)
+	case TierPoor:
+		return fallback(theme.TierPoor, theme.Orange)
+	case TierOver:
+		return theme.Error
 	default:
-		return 0, false
+		return nil
 	}
-
-	value, err := strconv.ParseFloat(strings.TrimSpace(cell), 64)
-	if err != nil {
-		return 0, false
-	}
-
-	return time.Duration(value * float64(unit)), true
 }

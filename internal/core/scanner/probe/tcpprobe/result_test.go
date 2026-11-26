@@ -41,26 +41,6 @@ func TestSchema(t *testing.T) {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "tcp")
 	}
 
-	if len(Schema.Columns) != 5 {
-		t.Fatalf("len(Schema.Columns) = %d, want %d", len(Schema.Columns), 5)
-	}
-
-	if Schema.Columns[0].Name != "Target" {
-		t.Fatalf("Schema.Columns[0].Name = %q, want %q", Schema.Columns[0].Name, "Target")
-	}
-	if Schema.Columns[1].Name != "Latency" {
-		t.Fatalf("Schema.Columns[1].Name = %q, want %q", Schema.Columns[1].Name, "Latency")
-	}
-	if Schema.Columns[2].Name != "Port" {
-		t.Fatalf("Schema.Columns[2].Name = %q, want %q", Schema.Columns[2].Name, "Port")
-	}
-	if Schema.Columns[3].Name != "Tries" {
-		t.Fatalf("Schema.Columns[3].Name = %q, want %q", Schema.Columns[3].Name, "Tries")
-	}
-	if Schema.Columns[4].Name != "ResolvedFrom" {
-		t.Fatalf("Schema.Columns[4].Name = %q, want %q", Schema.Columns[4].Name, "ResolvedFrom")
-	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}

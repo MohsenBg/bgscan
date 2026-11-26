@@ -9,37 +9,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "HTTP"
+
 // Schema defines the output format and parsing logic for HTTP probe results.
 var Schema = result.ResultSchema{
-	Name:      "HTTP",
+	Name:      Name,
 	Directory: "http",
-
-	Columns: []result.ColumnDef{
-		{
-			Name:       "Target",
-			Width:      39,
-			ColumnType: result.ColumnHost,
-		},
-		{
-			Name:       "Latency",
-			Width:      19,
-			ColumnType: result.ColumnDuration,
-		},
-		{
-			Name:  "Status",
-			Width: 12,
-		},
-		{
-			Name:  "Version",
-			Width: 20,
-		},
-		{
-			Name:  "TLS",
-			Width: 10,
-		},
-	},
-
-	Parser: parseHTTPResult,
+	Parser:    parseHTTPResult,
 }
 
 // HTTPResult represents the outcome of a single HTTP probe.
@@ -58,6 +34,9 @@ func (r HTTPResult) Key() string { return r.Entry.Key() }
 func (r HTTPResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r HTTPResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and other point at the same target.
 func (r HTTPResult) Equal(rs result.Result) bool {

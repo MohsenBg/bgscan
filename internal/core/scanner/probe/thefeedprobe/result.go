@@ -8,20 +8,14 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "TheFeed"
+
 // Schema defines the database layout and parsing rules for TheFeed probe
 // outcomes.
 var Schema = result.ResultSchema{
-	Name:      "TheFeed",
+	Name:      Name,
 	Directory: "thefeed",
-
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 30, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 15, ColumnType: result.ColumnDuration},
-		{Name: "Domain", Width: 35},
-		{Name: "Mode", Width: 10},
-	},
-
-	Parser: parseTheFeedResult,
+	Parser:    parseTheFeedResult,
 }
 
 // TheFeedResult holds the outcome of a single TheFeed resolver probe.
@@ -42,6 +36,9 @@ func (r TheFeedResult) Key() string { return r.Entry.Key() }
 func (r TheFeedResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r TheFeedResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether rs has the same key as r.
 func (r TheFeedResult) Equal(rs result.Result) bool {

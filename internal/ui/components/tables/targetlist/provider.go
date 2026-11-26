@@ -33,8 +33,8 @@ func (s *source) Name() string {
 	return "target file"
 }
 
-func (s *source) Columns() []table.Column {
-	return []table.Column{
+func (s *source) Columns() []table.ColumnDef {
+	return []table.ColumnDef{
 		{Title: "Name", Width: 36},
 		{Title: "Type", Width: 10},
 		{Title: "Created Time", Width: 36},

@@ -9,17 +9,13 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "ICMP"
+
 // Schema defines the result schema for ICMP probes.
 var Schema = result.ResultSchema{
-	Name:      "ICMP",
+	Name:      Name,
 	Directory: "icmp",
-	Columns: []result.ColumnDef{
-		{Name: "Target", Width: 60, ColumnType: result.ColumnHost},
-		{Name: "Latency", Width: 20, ColumnType: result.ColumnDuration},
-		{Name: "Tries", Width: 10},
-		{Name: "Mode", Width: 10},
-	},
-	Parser: parseICMPResult,
+	Parser:    parseICMPResult,
 }
 
 // ICMPResult holds the outcome of a single ICMP echo probe.
@@ -37,6 +33,9 @@ func (r ICMPResult) Key() string { return r.Entry.Key() }
 func (r ICMPResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r ICMPResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether both results point at the same target.
 func (r ICMPResult) Equal(rs result.Result) bool {

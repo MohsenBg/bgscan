@@ -6,6 +6,10 @@ import (
 	"strconv"
 )
 
+// EntryFieldCount is the number of cells Entry.EncodeCSV writes, and so
+// the number of leading cells a result record spends on its target.
+const EntryFieldCount = 4
+
 // Kind is what a list entry points at.
 type Kind uint8
 

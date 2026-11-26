@@ -31,8 +31,8 @@ func (s *source) Title() string {
 	return "DNS Tunnels"
 }
 
-func (s *source) Columns() []table.Column {
-	return []table.Column{
+func (s *source) Columns() []table.ColumnDef {
+	return []table.ColumnDef{
 		{Title: "Name", Width: 40},
 		{Title: "Protocol", Width: 15},
 		{Title: "Auth", Width: 15},

@@ -9,7 +9,7 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/result"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/crud"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/notice"
-	ipviewer "github.com/MohsenBg/bgscan/internal/ui/components/tables/ipviewer"
+	"github.com/MohsenBg/bgscan/internal/ui/components/tables/content"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
 
 	tea "charm.land/bubbletea/v2"
@@ -74,9 +74,11 @@ func (m *Model) defaultSelectHandler(file *result.ResultFile) tea.Cmd {
 // OpenResultIP loads IP results from a result file and opens the IP viewer.
 func (m *Model) OpenResultIP(file result.ResultFile) tea.Cmd {
 	coreLog := m.session.CoreLog()
+
 	ips, err := result.LoadAll(&coreLog, file.Path, file.Schema, m.maxIPs)
 	if err != nil {
-		return notice.NewNoticeCmd(m.session.Env(),
+		return notice.NewNoticeCmd(
+			m.session.Env(),
 			"Result File Error",
 			fmt.Sprintf("Error while reading result file: %v", err),
 			notice.NOTICE_ERROR,
@@ -84,14 +86,24 @@ func (m *Model) OpenResultIP(file result.ResultFile) tea.Cmd {
 	}
 
 	return func() tea.Msg {
-		return ui.OpenComponentMsg{
-			Component: ipviewer.New(
+		table, err := content.New(
+			m.session.Env(),
+			fmt.Sprintf("IP Scan [%s]", file.Schema.Name),
+			ips,
+			file.Schema,
+			content.WithMaxRow(m.session.Env().Settings.MaxRow),
+		)
+		if err != nil {
+			return notice.NewNoticeCmd(
 				m.session.Env(),
-				fmt.Sprintf("IP Scan [%s]", file.Schema.Name),
-				ips,
-				file.Schema,
-				ipviewer.WithMaxRow(m.session.Env().Settings.MaxRow),
-			),
+				"Result File Error",
+				fmt.Sprintf("Error while creating IP viewer: %v", err),
+				notice.NOTICE_ERROR,
+			)()
+		}
+
+		return ui.OpenComponentMsg{
+			Component: table,
 		}
 	}
 }

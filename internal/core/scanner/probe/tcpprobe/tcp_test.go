@@ -123,9 +123,6 @@ func TestTCPProbeSchema(t *testing.T) {
 	if got.Directory != Schema.Directory {
 		t.Fatalf("Schema().Directory = %q, want %q", got.Directory, Schema.Directory)
 	}
-	if len(got.Columns) != len(Schema.Columns) {
-		t.Fatalf("len(Schema().Columns) = %d, want %d", len(got.Columns), len(Schema.Columns))
-	}
 	if got.Parser == nil {
 		t.Fatal("Schema().Parser is nil")
 	}

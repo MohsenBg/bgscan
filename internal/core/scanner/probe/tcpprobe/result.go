@@ -9,36 +9,12 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
+const Name = "TCP"
+
 // Schema defines the output format and parsing logic for TCP probe results.
 var Schema = result.ResultSchema{
-	Name:      "TCP",
+	Name:      Name,
 	Directory: "tcp",
-
-	Columns: []result.ColumnDef{
-		{
-			Name:       "Target",
-			Width:      50,
-			ColumnType: result.ColumnHost,
-		},
-		{
-			Name:       "Latency",
-			Width:      10,
-			ColumnType: result.ColumnDuration,
-		},
-		{
-			Name:  "Port",
-			Width: 10,
-		},
-		{
-			Name:  "Tries",
-			Width: 10,
-		},
-		{
-			Name:       "ResolvedFrom",
-			Width:      20,
-			ColumnType: result.ColumnText,
-		},
-	},
 
 	Parser: parseTCPResult,
 }
@@ -59,6 +35,9 @@ func (r TCPResult) Key() string { return r.Entry.Key() }
 func (r TCPResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
+
+// Host returns the target's dialable host, for display.
+func (r TCPResult) Host() string { return r.Entry.Host() }
 
 // Equal reports whether r and other point at the same target.
 func (r TCPResult) Equal(rs result.Result) bool {

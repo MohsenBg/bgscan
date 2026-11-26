@@ -74,7 +74,6 @@ type ResultFile struct {
 	SizeBytes   int64
 	CreatedTime time.Time
 	Schema      ResultSchema
-	RecordCount uint64
 	Path        string
 	Kind        target.Kind
 }

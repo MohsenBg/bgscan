@@ -141,11 +141,10 @@ func FindResultFiles(cfg config.WriterConfig, schemas ...ResultSchema) ([]Result
 					CreatedTime: f.Info.ModTime(),
 					Path:        f.Path,
 					Schema:      schema,
-					RecordCount: 0,
+					Kind:        kind,
 				})
 			}
 		}
-
 	}
 
 	return results, nil
@@ -173,7 +172,6 @@ func ReadResultFile(path string, schema ResultSchema) (ResultFile, error) {
 		CreatedTime: info.ModTime(),
 		Path:        path,
 		Schema:      schema,
-		RecordCount: 0,
 	}, nil
 }
 

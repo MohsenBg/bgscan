@@ -39,7 +39,6 @@ func (m *Model[T]) Update(msg tea.Msg) (ui.Component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case RefreshMsg:
 		m.table.SetLoading(true)
-		// The table only ticks its spinner while loading
 		return m, tea.Batch(m.refreshCmd, m.table.Init())
 
 	case loadedMsg[T]:
@@ -66,15 +65,13 @@ func (m *Model[T]) Update(msg tea.Msg) (ui.Component, tea.Cmd) {
 	return m, cmd
 }
 
-// replaceItems rebuilds the table rows and identity index.
+// replaceItems rebuilds the table rows from items. The row order matches
+// the items order, so selection can map back by index.
 func (m *Model[T]) replaceItems(items []T) {
 	m.items = items
-	clear(m.itemsMap)
 
 	rows := make([]table.Row, 0, len(items))
 	for _, item := range items {
-		id := m.source.Identity(item)
-		m.itemsMap[id] = item
 		rows = append(rows, m.source.RenderRow(item))
 	}
 	m.table.SetRows(rows)
@@ -110,19 +107,15 @@ func (m *Model[T]) requestRename(item T) tea.Cmd {
 	return input.OpenInputDialog(inp, dialog.WithTitle(fmt.Sprintf("Rename %s", m.source.Name())))
 }
 
-// getSelected resolves the highlighted row to its underlying item.
-// Assumes the first cell of the rendered row is the identity string.
+// getSelected resolves the highlighted row to its underlying item. It maps
+// the selected visible row back to load order, so sorting or filtering the
+// table cannot return the wrong item.
 func (m *Model[T]) getSelected() (T, error) {
-	var zero T
-
-	row, ok := m.table.SelectedRow()
-	if !ok {
+	idx := m.table.SelectedSourceIndex()
+	if idx < 0 || idx >= len(m.items) {
+		var zero T
 		return zero, errors.New("no row selected")
 	}
 
-	item, ok := m.itemsMap[row[0]]
-	if !ok {
-		return zero, fmt.Errorf("item %q not found", row[0])
-	}
-	return item, nil
+	return m.items[idx], nil
 }

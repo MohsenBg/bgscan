@@ -11,14 +11,13 @@ type RefreshMsg struct{}
 
 // Model is a generic CRUD controller backed by a sortable table.
 type Model[T any] struct {
-	id       ui.ComponentID
-	env      *ui.Env
-	table    *table.Model
-	source   Source[T]
-	hooks    Hooks[T]
-	items    []T
-	itemsMap map[string]T
-	actions  []actionEntry[T]
+	id      ui.ComponentID
+	env     *ui.Env
+	table   *table.Model
+	source  Source[T]
+	hooks   Hooks[T]
+	items   []T
+	actions []actionEntry[T]
 }
 
 // New creates a CRUD model. maxWidth bounds the rendered table width.
@@ -29,12 +28,11 @@ func New[T any](
 	maxWidth int,
 ) *Model[T] {
 	m := &Model[T]{
-		id:       ui.NewComponentID(),
-		env:      env,
-		source:   source,
-		hooks:    hooks,
-		itemsMap: make(map[string]T),
-		actions:  make([]actionEntry[T], 0, 5),
+		id:      ui.NewComponentID(),
+		env:     env,
+		source:  source,
+		hooks:   hooks,
+		actions: make([]actionEntry[T], 0, 5),
 	}
 
 	// Actions must be bound before table creation so help hints are populated.

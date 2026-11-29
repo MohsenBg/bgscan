@@ -1,3 +1,7 @@
+// Package main is the bgscan program entry point.
+// It sets up logging, publishes the build version to the config
+// package, and runs the terminal UI until the user quits or the
+// runtime returns an error.
 package main
 
 import (
@@ -10,6 +14,8 @@ import (
 	"github.com/MohsenBg/bgscan/internal/ui/main/app"
 )
 
+// Version is the build version string. Release builds set it at
+// link time. It stays "dev" for local builds.
 var Version = "dev"
 
 func main() {

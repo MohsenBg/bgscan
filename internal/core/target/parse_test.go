@@ -3,7 +3,6 @@ package target
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,83 +16,83 @@ func TestParseRecord(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   []string
-		want    Entry
+		want    Row
 		wantErr bool
 	}{
 		{
 			name:  "ValidIP",
 			input: []string{"1.1.1.1", "0", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		},
 		{
 			name:  "ValidIPDisabled",
 			input: []string{"1.1.1.1", "0", "", "0"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32")},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32")},
 		},
 		{
 			name:  "CIDR",
 			input: []string{"10.0.0.0/24", "0", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
 		},
 		{
 			name:  "CIDRMasked",
 			input: []string{"10.0.0.5/24", "0", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
 		},
 		{
 			name:  "Spaces",
 			input: []string{"  8.8.8.8  ", "0", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "8.8.8.8/32"), Enable: true},
 		},
 		{
 			name:  "IPWithPort",
 			input: []string{"8.8.8.8", "8080", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Port: 8080, Enable: true},
+			want:  Row{IP: mustPrefix(t, "8.8.8.8/32"), Port: 8080, Enable: true},
 		},
 		{
 			name:  "IPWithPortAndPath",
 			input: []string{"8.8.8.8", "443", "/resolve", "1"},
-			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Port: 443, Path: "/resolve", Enable: true},
+			want:  Row{IP: mustPrefix(t, "8.8.8.8/32"), Port: 443, RequestURI: "/resolve", Enable: true},
 		},
 		{
 			name:  "CanonicalEmptyPortAndPath",
 			input: []string{"8.8.8.8", "0", "", "1"},
-			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "8.8.8.8/32"), Enable: true},
 		},
 		{
 			name:  "Domain",
 			input: []string{"example.com", "0", "", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Enable: true},
 		},
 		{
 			name:  "DomainLowercased",
 			input: []string{"EXAMPLE.com", "0", "", "0"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com"},
+			want:  Row{Kind: KindDomain, Domain: "example.com"},
 		},
 		{
 			name:  "DomainWithPort",
 			input: []string{"example.com", "8443", "", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Port: 8443, Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Port: 8443, Enable: true},
 		},
 		{
 			name:  "DomainWithPortAndPath",
 			input: []string{"example.com", "443", "/dns-query", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/dns-query", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/dns-query", Enable: true},
 		},
 		{
 			name:  "DomainWithEmptyPort",
 			input: []string{"example.com", "", "/path", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Path: "/path", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", RequestURI: "/path", Enable: true},
 		},
 		{
 			name:  "PathWithoutLeadingSlashIsNormalized",
 			input: []string{"example.com", "443", "dns-query", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/dns-query", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/dns-query", Enable: true},
 		},
 		{
 			name:  "TrailingMeasurementsIgnored",
 			input: []string{"1.1.1.1", "443", "/x", "1", "extra", "more"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Port: 443, Path: "/x", Enable: true},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32"), Port: 443, RequestURI: "/x", Enable: true},
 		},
 		{
 			name:    "ResultRowRejected",
@@ -202,37 +201,37 @@ func TestParseInputRecord(t *testing.T) {
 	tests := []struct {
 		name  string
 		input []string
-		want  Entry
+		want  Row
 	}{
 		{
 			name:  "OneColumnDefaultsEnabled",
 			input: []string{"1.1.1.1"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		},
 		{
 			name:  "TwoColumnsEnable",
 			input: []string{"1.1.1.1", "0"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32")},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32")},
 		},
 		{
 			name:  "ThreeColumnsPortEnable",
 			input: []string{"1.1.1.1", "8080", "1"},
-			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Port: 8080, Enable: true},
+			want:  Row{IP: mustPrefix(t, "1.1.1.1/32"), Port: 8080, Enable: true},
 		},
 		{
 			name:  "FourColumns",
 			input: []string{"example.com", "443", "/x", "1"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/x", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/x", Enable: true},
 		},
 		{
 			name:  "DomainOneColumn",
 			input: []string{"example.com"},
-			want:  Entry{Kind: KindDomain, Domain: "example.com", Enable: true},
+			want:  Row{Kind: KindDomain, Domain: "example.com", Enable: true},
 		},
 		{
 			name:  "CIDROneColumn",
 			input: []string{"10.0.0.5/24"},
-			want:  Entry{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
+			want:  Row{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
 		},
 	}
 
@@ -275,18 +274,17 @@ func TestStreamActiveSequential(t *testing.T) {
 	t.Run("RespectsLimit", func(t *testing.T) {
 		t.Parallel()
 
-		out := make(chan Entry, 10)
+		out := make(chan Target, 10)
 		ctx := context.Background()
 
 		err := StreamActive(nil, ctx, path, 1, false, out)
 		close(out)
 
-		// depending on ReadCSV implementation, limit stop may surface as nil or io.EOF
-		if err != nil && !errors.Is(err, io.EOF) {
+		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		want := []Entry{NewEnabled(mustPrefix(t, "1.1.1.1/32"))}
+		want := []Target{NewIPTarget(mustParseAddr(t, "1.1.1.1"), 0, "")}
 
 		if got := collectFromChan(out); !reflect.DeepEqual(got, want) {
 			t.Fatalf("results = %v, want %v", got, want)
@@ -296,11 +294,11 @@ func TestStreamActiveSequential(t *testing.T) {
 	t.Run("ContextCancellation", func(t *testing.T) {
 		t.Parallel()
 
-		out := make(chan Entry) // unbuffered to force select path
+		out := make(chan Target) // unbuffered to force select path
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err := streamActiveSequential(ctx, path, 10, out)
+		err := StreamActive(nil, ctx, path, 10, false, out)
 		if err == nil {
 			t.Fatal("expected context error, got nil")
 		}
@@ -310,27 +308,25 @@ func TestStreamActiveSequential(t *testing.T) {
 	})
 }
 
-// TestStreamActiveSequential_PortAndPathTravelWithTheEntry: sequential streaming keeps the port and path of each row.
-func TestStreamActiveSequential_PortAndPathTravelWithTheEntry(t *testing.T) {
+// TestStreamActiveSequential_PortAndPathTravelWithTheRow: sequential streaming keeps the port and path of each row.
+func TestStreamActiveSequential_PortAndPathTravelWithTheRow(t *testing.T) {
 	t.Parallel()
 
 	path := mustWriteShuffleFile(t, "portpath.csv", "8.8.8.8,8080,/resolve,1\n")
 
-	out := make(chan Entry, 10)
-	if err := streamActiveSequential(context.Background(), path, 0, out); err != nil {
-		t.Fatalf("streamActiveSequential: %v", err)
+	out := make(chan Target, 10)
+	if err := StreamActive(nil, context.Background(), path, 0, false, out); err != nil {
+		t.Fatalf("StreamActive: %v", err)
 	}
 	close(out)
 
-	want := []Entry{{
-		Kind:   KindIP,
-		IP:     mustPrefix(t, "8.8.8.8/32"),
-		Port:   8080,
-		Path:   "/resolve",
-		Enable: true,
-	}}
-	if got := collectFromChan(out); !reflect.DeepEqual(got, want) {
-		t.Fatalf("streamed entries = %v, want %v", got, want)
+	got := collectFromChan(out)
+	if len(got) != 1 {
+		t.Fatalf("streamed %d targets, want 1", len(got))
+	}
+	want := NewIPTarget(mustParseAddr(t, "8.8.8.8"), 8080, "/resolve")
+	if !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("streamed target = %+v, want %+v", got[0], want)
 	}
 }
 
@@ -340,23 +336,17 @@ func TestStreamActive_DomainIsOneTarget(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "domain.csv", "Example.COM,8443,/dns-query,1\n")
 
-	want := []Entry{{
-		Kind:   KindDomain,
-		Domain: "example.com",
-		Port:   8443,
-		Path:   "/dns-query",
-		Enable: true,
-	}}
+	want := NewDomainTarget("example.com", 8443, "/dns-query")
 
 	for _, shuffled := range []bool{false, true} {
-		out := make(chan Entry, 10)
+		out := make(chan Target, 10)
 		err := StreamActive(nil, context.Background(), path, 0, shuffled, out)
 		close(out)
 
 		if err != nil {
 			t.Fatalf("shuffled=%v: unexpected error: %v", shuffled, err)
 		}
-		if got := collectFromChan(out); !reflect.DeepEqual(got, want) {
+		if got := collectFromChan(out); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Fatalf("shuffled=%v: streamed %v, want %v", shuffled, got, want)
 		}
 	}
@@ -369,7 +359,7 @@ func TestStreamActive_DisabledDomainSkipped(t *testing.T) {
 	path := mustWriteShuffleFile(t, "disabled-domain.csv", "example.com,0,,0\n")
 
 	for _, shuffled := range []bool{false, true} {
-		out := make(chan Entry, 10)
+		out := make(chan Target, 10)
 		err := StreamActive(nil, context.Background(), path, 0, shuffled, out)
 		close(out)
 

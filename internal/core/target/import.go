@@ -3,15 +3,14 @@ package target
 import (
 	"context"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 
 	"github.com/MohsenBg/bgscan/internal/core/fileutil"
 )
 
-// ImportOption tunes how Import deduplicates a list.
-type ImportOption struct {
+// ImportOptions tunes how Import deduplicates a list.
+type ImportOptions struct {
 	// MaxMapFileSize is the size threshold below which the in-memory map
 	// strategy is used. Bigger files fall back to sort + stream on disk.
 	MaxMapFileSize int64
@@ -19,25 +18,30 @@ type ImportOption struct {
 	MaxInMemoryEntries uint64
 }
 
-// DefaultImportOption returns the default import settings.
-func DefaultImportOption() ImportOption {
-	return ImportOption{
+// DefaultImportOptions returns the default import settings.
+func DefaultImportOptions() ImportOptions {
+	return ImportOptions{
 		MaxMapFileSize:     100_000_000,
 		MaxInMemoryEntries: 0,
 	}
 }
 
-// ImportResult reports how many entries of each kind were imported.
+// ImportResult reports how many rows of each kind were imported.
 type ImportResult struct {
 	IPs     uint64
 	Domains uint64
 }
 
+type pendingImport struct {
+	tmp string
+	dst string
+}
+
 // Import reads a mixed target list from srcPath and splits it into
 // targets/ips/<name>.csv and targets/domains/<name>.csv. Each kind is
 // deduplicated separately, and a file is only written when that kind has at
-// least one entry. Existing files are never overwritten.
-func Import(ctx context.Context, srcPath, name string, option ImportOption) (ImportResult, error) {
+// least one row. Existing files are never overwritten.
+func (s *Store) Import(ctx context.Context, srcPath, name string, option ImportOptions) (ImportResult, error) {
 	var result ImportResult
 
 	if err := ctx.Err(); err != nil {
@@ -52,16 +56,16 @@ func Import(ctx context.Context, srcPath, name string, option ImportOption) (Imp
 		return result, fmt.Errorf("%q is a directory", srcPath)
 	}
 
-	ipDst, err := ResolveTargetFilePath(name, KindIP)
+	ipDst, err := s.Path(name, KindIP)
 	if err != nil {
 		return result, err
 	}
-	domainDst, err := ResolveTargetFilePath(name, KindDomain)
+	domainDst, err := s.Path(name, KindDomain)
 	if err != nil {
 		return result, err
 	}
 
-	if TargetFileExists(name, KindIP) || TargetFileExists(name, KindDomain) {
+	if s.Exists(name, KindIP) || s.Exists(name, KindDomain) {
 		return result, fmt.Errorf("target list %q already exists", name)
 	}
 
@@ -77,33 +81,8 @@ func Import(ctx context.Context, srcPath, name string, option ImportOption) (Imp
 	}
 	defer func() { _ = fileutil.RemoveFile(domainTmp) }()
 
-	// Split the source in one pass. The writer callbacks keep both temp files
-	// open, and the parser has already normalized every entry.
 	var split ImportResult
-
-	err = WriteCSV(ipTmp, func(writeIP func(Entry) error) error {
-		return WriteCSV(domainTmp, func(writeDomain func(Entry) error) error {
-			return ReadInputCSV(srcPath, func(entry Entry, _ int64) error {
-				if err := ctx.Err(); err != nil {
-					return fmt.Errorf("context cancelled: %w", err)
-				}
-
-				switch entry.Kind {
-				case KindIP:
-					entry.IP = entry.IP.Masked()
-					split.IPs++
-					return writeIP(entry)
-				case KindDomain:
-					split.Domains++
-					return writeDomain(entry)
-				default:
-					return nil
-				}
-			})
-		})
-	})
-
-	if err != nil {
+	if err := splitSource(ctx, srcPath, ipTmp, domainTmp, &split); err != nil {
 		return result, fmt.Errorf("split list: %w", err)
 	}
 
@@ -111,13 +90,7 @@ func Import(ctx context.Context, srcPath, name string, option ImportOption) (Imp
 		return result, fmt.Errorf("no valid targets in %q", srcPath)
 	}
 
-	type pendingImport struct {
-		tmp string
-		dst string
-	}
-
 	var pending []pendingImport
-
 	cleanup := func() {
 		for _, p := range pending {
 			_ = fileutil.RemoveFile(p.tmp)
@@ -147,23 +120,65 @@ func Import(ctx context.Context, srcPath, name string, option ImportOption) (Imp
 		pending = append(pending, pendingImport{tmp: tmp, dst: domainDst})
 	}
 
+	if err := publish(pending); err != nil {
+		cleanup()
+		return result, err
+	}
+
+	return result, nil
+}
+
+// Import reads a mixed target list and splits it into IP and domain lists
+// using the default store.
+func Import(ctx context.Context, srcPath, name string, option ImportOptions) (ImportResult, error) {
+	return defaultStore.Import(ctx, srcPath, name, option)
+}
+
+// splitSource reads the import file once, masks IP prefixes, and writes IP
+// and domain rows to their separate temp files.
+func splitSource(ctx context.Context, srcPath, ipTmp, domainTmp string, split *ImportResult) error {
+	return WriteCSV(ipTmp, func(writeIP func(Row) error) error {
+		return WriteCSV(domainTmp, func(writeDomain func(Row) error) error {
+			return ReadImportCSV(srcPath, func(row Row, _ int64) error {
+				if err := ctx.Err(); err != nil {
+					return fmt.Errorf("context cancelled: %w", err)
+				}
+
+				switch row.Kind {
+				case KindIP:
+					row.IP = row.IP.Masked()
+					split.IPs++
+					return writeIP(row)
+				case KindDomain:
+					split.Domains++
+					return writeDomain(row)
+				default:
+					return nil
+				}
+			})
+		})
+	})
+}
+
+// publish renames every temp file into place, then syncs the directories
+// that received a new list.
+func publish(pending []pendingImport) error {
 	publishedDirs := make(map[string]struct{}, len(pending))
 
 	for _, p := range pending {
 		if err := fileutil.ReplaceFile(p.tmp, p.dst); err != nil {
-			cleanup()
-			return result, fmt.Errorf("publish %q: %w", p.dst, err)
+			return fmt.Errorf("publish %q: %w", p.dst, err)
 		}
 		publishedDirs[filepath.Dir(p.dst)] = struct{}{}
 	}
 
 	for dir := range publishedDirs {
 		if err := fileutil.SyncDir(dir); err != nil {
-			return result, err
+			return err
 		}
 	}
 
-	return result, nil
+	return nil
 }
 
 func createTempFile(dir, pattern string) (string, error) {
@@ -179,9 +194,9 @@ func createTempFile(dir, pattern string) (string, error) {
 }
 
 // dedupeToTemp writes a deduplicated copy of srcPath into a temporary file
-// inside dstPath's directory and returns that path and the entry count. The
+// inside dstPath's directory and returns that path and the row count. The
 // caller renames it into place once every kind has been written successfully.
-func dedupeToTemp(ctx context.Context, srcPath, dstPath string, option ImportOption) (string, uint64, error) {
+func dedupeToTemp(ctx context.Context, srcPath, dstPath string, option ImportOptions) (string, uint64, error) {
 	f, tmpPath, err := fileutil.CreateTempIn(filepath.Dir(dstPath), ".bgscan-import-*")
 	if err != nil {
 		return "", 0, err
@@ -205,7 +220,7 @@ func dedupeToTemp(ctx context.Context, srcPath, dstPath string, option ImportOpt
 	return tmpPath, count, nil
 }
 
-func importFile(ctx context.Context, srcPath, dstPath string, option ImportOption) (uint64, error) {
+func importFile(ctx context.Context, srcPath, dstPath string, option ImportOptions) (uint64, error) {
 	fi, err := os.Stat(srcPath)
 	if err != nil {
 		return 0, fmt.Errorf("stat %q: %w", srcPath, err)
@@ -218,16 +233,16 @@ func importFile(ctx context.Context, srcPath, dstPath string, option ImportOptio
 }
 
 // importMap deduplicates with an in-memory map. Fast, but bounded by RAM.
-func importMap(ctx context.Context, srcPath, dstPath string, option ImportOption) (uint64, error) {
+func importMap(ctx context.Context, srcPath, dstPath string, option ImportOptions) (uint64, error) {
 	seen := make(map[string]struct{}, estimateMapEntries(srcPath, option.MaxInMemoryEntries))
 	var written uint64
 
-	err := WriteCSV(dstPath, func(write func(Entry) error) error {
-		return ReadCSV(srcPath, func(entry Entry, _ int64) error {
+	err := WriteCSV(dstPath, func(write func(Row) error) error {
+		return ReadCSV(srcPath, func(row Row, _ int64) error {
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("context cancelled: %w", err)
 			}
-			key := entry.Key()
+			key := row.Key()
 			if _, ok := seen[key]; ok {
 				return nil
 			}
@@ -235,7 +250,7 @@ func importMap(ctx context.Context, srcPath, dstPath string, option ImportOption
 				return fmt.Errorf("in-memory entry limit of %d exceeded", option.MaxInMemoryEntries)
 			}
 			seen[key] = struct{}{}
-			if err := write(entry); err != nil {
+			if err := write(row); err != nil {
 				return err
 			}
 			written++
@@ -266,17 +281,17 @@ func importDisk(ctx context.Context, srcPath, dstPath string) (uint64, error) {
 	var lastKey string // Key() is never empty, so "" is a safe sentinel
 	var written uint64
 
-	err = WriteCSV(dstPath, func(write func(Entry) error) error {
-		return ReadCSV(tmpPath, func(entry Entry, _ int64) error {
+	err = WriteCSV(dstPath, func(write func(Row) error) error {
+		return ReadCSV(tmpPath, func(row Row, _ int64) error {
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("context cancelled: %w", err)
 			}
-			key := entry.Key()
+			key := row.Key()
 			if key == lastKey {
 				return nil
 			}
 			lastKey = key
-			if err := write(entry); err != nil {
+			if err := write(row); err != nil {
 				return err
 			}
 			written++
@@ -303,53 +318,4 @@ func estimateMapEntries(path string, max uint64) int {
 		n = maxInt
 	}
 	return int(n)
-}
-
-// LoadAll reads the whole list into memory. Fine for small files; for big
-// ones prefer ReadCSV or StreamActive.
-func LoadAll(path string) ([]Entry, error) {
-	items := make([]Entry, 0, 1024)
-	err := ReadCSV(path, func(entry Entry, _ int64) error {
-		items = append(items, entry)
-		return nil
-	})
-	return items, err
-}
-
-// CountAll returns how many scan targets the list at path stands for,
-// counting enabled and disabled entries.
-func CountAll(path string) (uint64, error) {
-	var total uint64
-	err := ReadCSV(path, func(entry Entry, _ int64) error {
-		total = saturatingAdd(total, countEntry(entry))
-		return nil
-	})
-	return total, err
-}
-
-// CountActive returns how many scan targets the enabled entries in the
-// list at path stand for.
-func CountActive(path string) (uint64, error) {
-	var total uint64
-	err := ReadCSV(path, func(entry Entry, _ int64) error {
-		if !entry.Enable || total == math.MaxUint64 {
-			return nil
-		}
-		total = saturatingAdd(total, countEntry(entry))
-		return nil
-	})
-	return total, err
-}
-
-// countEntry is how many scan targets an entry stands for: one for a domain,
-// every address in the prefix for an IP. Prefixes wider than /64 saturate.
-func countEntry(e Entry) uint64 {
-	if e.Kind != KindIP {
-		return 1
-	}
-	hostBits := e.IP.Addr().BitLen() - e.IP.Bits()
-	if hostBits >= 64 {
-		return math.MaxUint64
-	}
-	return uint64(1) << hostBits
 }

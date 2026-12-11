@@ -29,18 +29,17 @@ func mustSetModTime(t *testing.T, path string, modTime time.Time) {
 	}
 }
 
-// setBaseDir redirects the application base directory to a temp dir and
-// returns that base directory.
+// setBaseDir points the default store at a temp dir and returns that dir.
 func setBaseDir(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
-	old := baseDirOverride
-	baseDirOverride = dir
+	old := defaultStore
+	defaultStore = NewStore(dir)
 
 	t.Cleanup(func() {
-		baseDirOverride = old
+		defaultStore = old
 	})
 
 	return dir
@@ -55,8 +54,8 @@ func targetDir(base string, kind Kind) string {
 	}
 }
 
-// TestResolveTargetFilePath: a bare list name resolves into the right directory for its kind.
-func TestResolveTargetFilePath(t *testing.T) {
+// TestPath: a bare list name resolves into the right directory for its kind.
+func TestPath(t *testing.T) {
 	base := setBaseDir(t)
 
 	tests := []struct {
@@ -70,48 +69,48 @@ func TestResolveTargetFilePath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ResolveTargetFilePath("mylist", tt.kind)
+			got, err := Path("mylist", tt.kind)
 			if err != nil {
-				t.Fatalf("ResolveTargetFilePath() error = %v", err)
+				t.Fatalf("Path() error = %v", err)
 			}
 			if got != tt.want {
-				t.Fatalf("ResolveTargetFilePath() = %q, want %q", got, tt.want)
+				t.Fatalf("Path() = %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
-// TestTargetFileExists: TargetFileExists reports true only for lists on disk.
-func TestTargetFileExists(t *testing.T) {
+// TestExists: Exists reports true only for lists on disk.
+func TestExists(t *testing.T) {
 	base := setBaseDir(t)
 
 	ipPath := filepath.Join(base, IPListDir, "mylist.csv")
 	mustWriteFile(t, ipPath, "1.1.1.1,0,,1\n")
 
-	if !TargetFileExists("mylist", KindIP) {
-		t.Fatalf("TargetFileExists(%q, IP) = false, want true", "mylist")
+	if !Exists("mylist", KindIP) {
+		t.Fatalf("Exists(%q, IP) = false, want true", "mylist")
 	}
-	if !TargetFileExists("mylist.csv", KindIP) {
-		t.Fatalf("TargetFileExists(%q, IP) = false, want true", "mylist.csv")
+	if !Exists("mylist.csv", KindIP) {
+		t.Fatalf("Exists(%q, IP) = false, want true", "mylist.csv")
 	}
-	if TargetFileExists("mylist", KindDomain) {
-		t.Fatalf("TargetFileExists(%q, Domain) = true, want false", "mylist")
+	if Exists("mylist", KindDomain) {
+		t.Fatalf("Exists(%q, Domain) = true, want false", "mylist")
 	}
-	if TargetFileExists("missing", KindIP) {
-		t.Fatalf("TargetFileExists(%q, IP) = true, want false", "missing")
+	if Exists("missing", KindIP) {
+		t.Fatalf("Exists(%q, IP) = true, want false", "missing")
 	}
 }
 
-// TestGetTargetFileInfo_ByName: file info loads from a bare list name.
-func TestGetTargetFileInfo_ByName(t *testing.T) {
+// TestInfo_ByName: file info loads from a bare list name.
+func TestInfo_ByName(t *testing.T) {
 	base := setBaseDir(t)
 
 	p := filepath.Join(base, IPListDir, "alpha.csv")
 	mustWriteFile(t, p, "1.1.1.1,0,,1\n")
 
-	info, err := GetTargetFileInfo("alpha", KindIP)
+	info, err := Info("alpha", KindIP)
 	if err != nil {
-		t.Fatalf("GetTargetFileInfo() error = %v", err)
+		t.Fatalf("Info() error = %v", err)
 	}
 
 	if info.Kind != KindIP {
@@ -128,16 +127,16 @@ func TestGetTargetFileInfo_ByName(t *testing.T) {
 	}
 }
 
-// TestGetTargetFileInfo_DomainByName: file info loads for a domain list from a bare name.
-func TestGetTargetFileInfo_DomainByName(t *testing.T) {
+// TestInfo_DomainByName: file info loads for a domain list from a bare name.
+func TestInfo_DomainByName(t *testing.T) {
 	base := setBaseDir(t)
 
 	p := filepath.Join(base, DomainListDir, "example.csv")
 	mustWriteFile(t, p, "example.com,0,,1\n")
 
-	info, err := GetTargetFileInfo("example", KindDomain)
+	info, err := Info("example", KindDomain)
 	if err != nil {
-		t.Fatalf("GetTargetFileInfo() error = %v", err)
+		t.Fatalf("Info() error = %v", err)
 	}
 
 	if info.Kind != KindDomain {
@@ -148,16 +147,16 @@ func TestGetTargetFileInfo_DomainByName(t *testing.T) {
 	}
 }
 
-// TestGetTargetFileInfo_ByFilenameWithExt: file info loads from a name that already ends in .csv.
-func TestGetTargetFileInfo_ByFilenameWithExt(t *testing.T) {
+// TestInfo_ByFilenameWithExt: file info loads from a name that already ends in .csv.
+func TestInfo_ByFilenameWithExt(t *testing.T) {
 	base := setBaseDir(t)
 
 	p := filepath.Join(base, IPListDir, "beta.csv")
 	mustWriteFile(t, p, "2.2.2.2,0,,0\n")
 
-	info, err := GetTargetFileInfo("beta.csv", KindIP)
+	info, err := Info("beta.csv", KindIP)
 	if err != nil {
-		t.Fatalf("GetTargetFileInfo() error = %v", err)
+		t.Fatalf("Info() error = %v", err)
 	}
 
 	if info.Name != "beta" {
@@ -168,16 +167,16 @@ func TestGetTargetFileInfo_ByFilenameWithExt(t *testing.T) {
 	}
 }
 
-// TestGetTargetFileInfo_ByAbsolutePath: file info loads from an absolute path.
-func TestGetTargetFileInfo_ByAbsolutePath(t *testing.T) {
+// TestInfo_ByAbsolutePath: file info loads from an absolute path.
+func TestInfo_ByAbsolutePath(t *testing.T) {
 	base := setBaseDir(t)
 
 	p := filepath.Join(base, "abs.csv")
 	mustWriteFile(t, p, "3.3.3.3,0,,1\n")
 
-	info, err := GetTargetFileInfo(p, KindIP)
+	info, err := Info(p, KindIP)
 	if err != nil {
-		t.Fatalf("GetTargetFileInfo() error = %v", err)
+		t.Fatalf("Info() error = %v", err)
 	}
 
 	if info.Name != "abs" {
@@ -188,18 +187,18 @@ func TestGetTargetFileInfo_ByAbsolutePath(t *testing.T) {
 	}
 }
 
-// TestGetTargetFileInfo_NotFound: a missing list returns an error that wraps ErrTargetFileNotFound.
-func TestGetTargetFileInfo_NotFound(t *testing.T) {
+// TestInfo_NotFound: a missing list returns an error that wraps ErrListNotFound.
+func TestInfo_NotFound(t *testing.T) {
 	setBaseDir(t)
 
-	_, err := GetTargetFileInfo("missing", KindIP)
-	if !errors.Is(err, ErrTargetFileNotFound) {
-		t.Fatalf("GetTargetFileInfo() error = %v, want ErrTargetFileNotFound", err)
+	_, err := Info("missing", KindIP)
+	if !errors.Is(err, ErrListNotFound) {
+		t.Fatalf("Info() error = %v, want ErrListNotFound", err)
 	}
 }
 
-// TestGetTargetFileInfo_NotRegularFile: a directory in place of a list file is rejected.
-func TestGetTargetFileInfo_NotRegularFile(t *testing.T) {
+// TestInfo_NotRegularFile: a directory in place of a list file is rejected.
+func TestInfo_NotRegularFile(t *testing.T) {
 	base := setBaseDir(t)
 
 	dirPath := filepath.Join(base, IPListDir, "dir.csv")
@@ -207,14 +206,14 @@ func TestGetTargetFileInfo_NotRegularFile(t *testing.T) {
 		t.Fatalf("MkdirAll(%q): %v", dirPath, err)
 	}
 
-	_, err := GetTargetFileInfo("dir", KindIP)
+	_, err := Info("dir", KindIP)
 	if err == nil {
 		t.Fatal("expected error for non-regular file, got nil")
 	}
 }
 
-// TestListFiles_SortsNewestFirstAndFiltersCSV: ListFiles returns CSV lists only, newest first.
-func TestListFiles_SortsNewestFirstAndFiltersCSV(t *testing.T) {
+// TestLists_SortsNewestFirstAndFiltersCSV: Lists returns CSV lists only, newest first.
+func TestLists_SortsNewestFirstAndFiltersCSV(t *testing.T) {
 	base := setBaseDir(t)
 
 	oldTime := time.Now().Add(-2 * time.Hour)
@@ -235,9 +234,9 @@ func TestListFiles_SortsNewestFirstAndFiltersCSV(t *testing.T) {
 	mustSetModTime(t, domainMid, midTime)
 	mustSetModTime(t, domainNew, newTime)
 
-	got, err := ListFiles()
+	got, err := Lists()
 	if err != nil {
-		t.Fatalf("ListFiles() error = %v", err)
+		t.Fatalf("Lists() error = %v", err)
 	}
 
 	want := []struct {
@@ -250,7 +249,7 @@ func TestListFiles_SortsNewestFirstAndFiltersCSV(t *testing.T) {
 	}
 
 	if len(got) != len(want) {
-		t.Fatalf("len(ListFiles()) = %d, want %d", len(got), len(want))
+		t.Fatalf("len(Lists()) = %d, want %d", len(got), len(want))
 	}
 
 	for i, w := range want {
@@ -263,46 +262,46 @@ func TestListFiles_SortsNewestFirstAndFiltersCSV(t *testing.T) {
 	}
 }
 
-// TestListFiles_MissingDirectories: ListFiles returns an empty result when no list directory exists.
-func TestListFiles_MissingDirectories(t *testing.T) {
+// TestLists_MissingDirectories: Lists returns an empty result when no list directory exists.
+func TestLists_MissingDirectories(t *testing.T) {
 	setBaseDir(t)
 
-	got, err := ListFiles()
+	got, err := Lists()
 	if err != nil {
-		t.Fatalf("ListFiles() error = %v", err)
+		t.Fatalf("Lists() error = %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("ListFiles() len = %d, want 0", len(got))
+		t.Fatalf("Lists() len = %d, want 0", len(got))
 	}
 }
 
-// TestResolveTargetFilePathRejectsInvalidNames: names with path separators or parent parts are rejected.
-func TestResolveTargetFilePathRejectsInvalidNames(t *testing.T) {
+// TestPathRejectsInvalidNames: names with path separators or parent parts are rejected.
+func TestPathRejectsInvalidNames(t *testing.T) {
 	setBaseDir(t)
 
 	invalid := []string{"", "   ", ".", "..", "../x", "../../etc/passwd", "a/b", `a\b`}
 
 	for _, kind := range []Kind{KindIP, KindDomain} {
 		for _, name := range invalid {
-			path, err := ResolveTargetFilePath(name, kind)
+			path, err := Path(name, kind)
 			if err == nil {
-				t.Errorf("ResolveTargetFilePath(%q, %v) = %q, want error", name, kind, path)
+				t.Errorf("Path(%q, %v) = %q, want error", name, kind, path)
 				continue
 			}
 
 			if !strings.Contains(err.Error(), "invalid target list name") {
-				t.Errorf("ResolveTargetFilePath(%q, %v) error = %v, want invalid target list name", name, kind, err)
+				t.Errorf("Path(%q, %v) error = %v, want invalid target list name", name, kind, err)
 			}
 
-			if _, err := GetTargetFileInfo(name, kind); err == nil {
-				t.Errorf("GetTargetFileInfo(%q, %v) should fail", name, kind)
+			if _, err := Info(name, kind); err == nil {
+				t.Errorf("Info(%q, %v) should fail", name, kind)
 			}
 		}
 	}
 }
 
-// TestResolveTargetFilePathAcceptsValidNames: plain list names are accepted.
-func TestResolveTargetFilePathAcceptsValidNames(t *testing.T) {
+// TestPathAcceptsValidNames: plain list names are accepted.
+func TestPathAcceptsValidNames(t *testing.T) {
 	base := setBaseDir(t)
 
 	valid := map[string]string{
@@ -313,21 +312,21 @@ func TestResolveTargetFilePathAcceptsValidNames(t *testing.T) {
 
 	for _, kind := range []Kind{KindIP, KindDomain} {
 		for name, file := range valid {
-			path, err := ResolveTargetFilePath(name, kind)
+			path, err := Path(name, kind)
 			if err != nil {
-				t.Fatalf("ResolveTargetFilePath(%q, %v) error = %v", name, kind, err)
+				t.Fatalf("Path(%q, %v) error = %v", name, kind, err)
 			}
 
 			want := filepath.Join(targetDir(base, kind), file)
 			if path != want {
-				t.Errorf("ResolveTargetFilePath(%q, %v) = %q, want %q", name, kind, path, want)
+				t.Errorf("Path(%q, %v) = %q, want %q", name, kind, path, want)
 			}
 		}
 	}
 }
 
-// TestGetTargetFileInfoAcceptsAbsolutePath: an absolute path bypasses list name checks.
-func TestGetTargetFileInfoAcceptsAbsolutePath(t *testing.T) {
+// TestInfoAcceptsAbsolutePath: an absolute path bypasses list name checks.
+func TestInfoAcceptsAbsolutePath(t *testing.T) {
 	base := setBaseDir(t)
 
 	abs := filepath.Join(base, "absolute.csv")
@@ -335,9 +334,9 @@ func TestGetTargetFileInfoAcceptsAbsolutePath(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	info, err := GetTargetFileInfo(abs, KindDomain)
+	info, err := Info(abs, KindDomain)
 	if err != nil {
-		t.Fatalf("GetTargetFileInfo(%q) error = %v", abs, err)
+		t.Fatalf("Info(%q) error = %v", abs, err)
 	}
 
 	if info.Path != abs {

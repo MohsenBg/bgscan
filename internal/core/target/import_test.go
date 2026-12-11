@@ -42,11 +42,11 @@ func writeTestCSV(t *testing.T, path string, rows []string) {
 	}
 }
 
-func readAllCSV(t *testing.T, path string) []Entry {
+func readAllCSV(t *testing.T, path string) []Row {
 	t.Helper()
 
-	var out []Entry
-	err := ReadCSV(path, func(entry Entry, _ int64) error {
+	var out []Row
+	err := ReadCSV(path, func(entry Row, _ int64) error {
 		out = append(out, entry)
 		return nil
 	})
@@ -59,9 +59,9 @@ func readAllCSV(t *testing.T, path string) []Entry {
 func mustTargetPath(t *testing.T, name string, kind Kind) string {
 	t.Helper()
 
-	path, err := ResolveTargetFilePath(name, kind)
+	path, err := Path(name, kind)
 	if err != nil {
-		t.Fatalf("ResolveTargetFilePath(%q, %v): %v", name, kind, err)
+		t.Fatalf("Path(%q, %v): %v", name, kind, err)
 	}
 	return path
 }
@@ -81,7 +81,7 @@ func TestImport_MapPath_DedupesAndMasks(t *testing.T) {
 		"invalid-ip,0,,1",
 	})
 
-	result, err := Import(context.Background(), src, "mylist", ImportOption{
+	result, err := Import(context.Background(), src, "mylist", ImportOptions{
 		MaxMapFileSize:     1 << 20, // force map path for this small file
 		MaxInMemoryEntries: 100,
 	})
@@ -94,7 +94,7 @@ func TestImport_MapPath_DedupesAndMasks(t *testing.T) {
 	}
 
 	got := readAllCSV(t, mustTargetPath(t, "mylist", KindIP))
-	want := []Entry{
+	want := []Row{
 		{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
 		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		{IP: mustPrefix(t, "2.2.2.2/32"), Enable: false},
@@ -104,7 +104,7 @@ func TestImport_MapPath_DedupesAndMasks(t *testing.T) {
 		t.Fatalf("Import map mismatch\ngot:  %#v\nwant: %#v", got, want)
 	}
 
-	if TargetFileExists("mylist", KindDomain) {
+	if Exists("mylist", KindDomain) {
 		t.Fatal("IP-only import must not create a domain file")
 	}
 }
@@ -124,7 +124,7 @@ func TestImport_DiskPath_DedupesAndSorts(t *testing.T) {
 		"2.2.2.2,0,,0",
 	})
 
-	result, err := Import(context.Background(), src, "mylist", ImportOption{
+	result, err := Import(context.Background(), src, "mylist", ImportOptions{
 		MaxMapFileSize: 0, // force disk path
 	})
 	if err != nil {
@@ -136,7 +136,7 @@ func TestImport_DiskPath_DedupesAndSorts(t *testing.T) {
 	}
 
 	got := readAllCSV(t, mustTargetPath(t, "mylist", KindIP))
-	want := []Entry{
+	want := []Row{
 		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
 		{IP: mustPrefix(t, "2.2.2.2/32"), Enable: false},
@@ -165,7 +165,7 @@ func TestImport_DiskPath_DedupesKindPortAndPath(t *testing.T) {
 		"1.1.1.1,0,,1",
 	})
 
-	result, err := Import(context.Background(), src, "mixed", ImportOption{
+	result, err := Import(context.Background(), src, "mixed", ImportOptions{
 		MaxMapFileSize: 0, // force disk path
 	})
 	if err != nil {
@@ -177,7 +177,7 @@ func TestImport_DiskPath_DedupesKindPortAndPath(t *testing.T) {
 	}
 
 	gotIPs := readAllCSV(t, mustTargetPath(t, "mixed", KindIP))
-	wantIPs := []Entry{
+	wantIPs := []Row{
 		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		{IP: mustPrefix(t, "8.8.8.8/32"), Port: 53, Enable: true},
 		{IP: mustPrefix(t, "8.8.8.8/32"), Port: 853, Enable: true},
@@ -187,10 +187,10 @@ func TestImport_DiskPath_DedupesKindPortAndPath(t *testing.T) {
 	}
 
 	gotDomains := readAllCSV(t, mustTargetPath(t, "mixed", KindDomain))
-	wantDomains := []Entry{
-		{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/a", Enable: true},
-		{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/b", Enable: true},
-		{Kind: KindDomain, Domain: "example.com", Port: 8443, Path: "/a", Enable: true},
+	wantDomains := []Row{
+		{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/a", Enable: true},
+		{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/b", Enable: true},
+		{Kind: KindDomain, Domain: "example.com", Port: 8443, RequestURI: "/a", Enable: true},
 	}
 	if !reflect.DeepEqual(gotDomains, wantDomains) {
 		t.Fatalf("Import disk domain mismatch\ngot:  %#v\nwant: %#v", gotDomains, wantDomains)
@@ -208,7 +208,7 @@ func TestImport_MapPath_RespectsMaxInMemoryEntries(t *testing.T) {
 		"2.2.2.2,0,,1",
 	})
 
-	_, err := Import(context.Background(), src, "mylist", ImportOption{
+	_, err := Import(context.Background(), src, "mylist", ImportOptions{
 		MaxMapFileSize:     1 << 20,
 		MaxInMemoryEntries: 1,
 	})
@@ -220,7 +220,7 @@ func TestImport_MapPath_RespectsMaxInMemoryEntries(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if TargetFileExists("mylist", KindIP) || TargetFileExists("mylist", KindDomain) {
+	if Exists("mylist", KindIP) || Exists("mylist", KindDomain) {
 		t.Fatal("failed import must not publish a destination file")
 	}
 }
@@ -241,7 +241,7 @@ func TestImport_MapPath_DedupesKindPortAndPath(t *testing.T) {
 		"8.8.8.8,853,,1", // different port
 	})
 
-	result, err := Import(context.Background(), src, "mixed", ImportOption{
+	result, err := Import(context.Background(), src, "mixed", ImportOptions{
 		MaxMapFileSize:     1 << 20,
 		MaxInMemoryEntries: 100,
 	})
@@ -254,7 +254,7 @@ func TestImport_MapPath_DedupesKindPortAndPath(t *testing.T) {
 	}
 
 	gotIPs := readAllCSV(t, mustTargetPath(t, "mixed", KindIP))
-	wantIPs := []Entry{
+	wantIPs := []Row{
 		{IP: mustPrefix(t, "8.8.8.8/32"), Port: 53, Enable: true},
 		{IP: mustPrefix(t, "8.8.8.8/32"), Port: 853, Enable: true},
 	}
@@ -263,10 +263,10 @@ func TestImport_MapPath_DedupesKindPortAndPath(t *testing.T) {
 	}
 
 	gotDomains := readAllCSV(t, mustTargetPath(t, "mixed", KindDomain))
-	wantDomains := []Entry{
-		{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/a", Enable: true},
-		{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/b", Enable: true},
-		{Kind: KindDomain, Domain: "example.com", Port: 8443, Path: "/a", Enable: true},
+	wantDomains := []Row{
+		{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/a", Enable: true},
+		{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/b", Enable: true},
+		{Kind: KindDomain, Domain: "example.com", Port: 8443, RequestURI: "/a", Enable: true},
 	}
 	if !reflect.DeepEqual(gotDomains, wantDomains) {
 		t.Fatalf("Import map domain mismatch\ngot:  %#v\nwant: %#v", gotDomains, wantDomains)
@@ -285,7 +285,7 @@ func TestImport_RejectsExistingTarget(t *testing.T) {
 			src := filepath.Join(t.TempDir(), "src.csv")
 			writeTestCSV(t, src, []string{"1.1.1.1,0,,1"})
 
-			_, err := Import(context.Background(), src, "existing", DefaultImportOption())
+			_, err := Import(context.Background(), src, "existing", DefaultImportOptions())
 			if err == nil || !strings.Contains(err.Error(), "already exists") {
 				t.Fatalf("Import() error = %v, want already exists", err)
 			}
@@ -294,7 +294,7 @@ func TestImport_RejectsExistingTarget(t *testing.T) {
 			if existingKind == KindDomain {
 				otherKind = KindIP
 			}
-			if TargetFileExists("existing", otherKind) {
+			if Exists("existing", otherKind) {
 				t.Fatalf("Import() must not create the %v file when the %v file exists", otherKind, existingKind)
 			}
 		})
@@ -308,12 +308,12 @@ func TestImport_NoValidTargets(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src.csv")
 	writeTestCSV(t, src, []string{"not-a-target"})
 
-	_, err := Import(context.Background(), src, "mylist", DefaultImportOption())
+	_, err := Import(context.Background(), src, "mylist", DefaultImportOptions())
 	if err == nil || !strings.Contains(err.Error(), "no valid targets") {
 		t.Fatalf("Import() error = %v, want no valid targets", err)
 	}
 
-	if TargetFileExists("mylist", KindIP) || TargetFileExists("mylist", KindDomain) {
+	if Exists("mylist", KindIP) || Exists("mylist", KindDomain) {
 		t.Fatal("invalid import must not create destination files")
 	}
 }
@@ -325,7 +325,7 @@ func TestImport_DomainOnlyDoesNotCreateIPFile(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src.csv")
 	writeTestCSV(t, src, []string{"example.com,443,,1"})
 
-	result, err := Import(context.Background(), src, "domains", DefaultImportOption())
+	result, err := Import(context.Background(), src, "domains", DefaultImportOptions())
 	if err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}
@@ -334,10 +334,10 @@ func TestImport_DomainOnlyDoesNotCreateIPFile(t *testing.T) {
 		t.Fatalf("Import() result = %+v, want 0 IPs and 1 domain", result)
 	}
 
-	if TargetFileExists("domains", KindIP) {
+	if Exists("domains", KindIP) {
 		t.Fatal("domain-only import must not create an IP file")
 	}
-	if !TargetFileExists("domains", KindDomain) {
+	if !Exists("domains", KindDomain) {
 		t.Fatal("domain-only import must create a domain file")
 	}
 }
@@ -377,7 +377,7 @@ func TestImport_AcceptsFlexibleInput(t *testing.T) {
 		"example.com",
 	})
 
-	result, err := Import(context.Background(), src, "mixed", DefaultImportOption())
+	result, err := Import(context.Background(), src, "mixed", DefaultImportOptions())
 	if err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}
@@ -386,7 +386,7 @@ func TestImport_AcceptsFlexibleInput(t *testing.T) {
 	}
 
 	gotIPs := readAllCSV(t, mustTargetPath(t, "mixed", KindIP))
-	wantIPs := []Entry{
+	wantIPs := []Row{
 		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		{IP: mustPrefix(t, "2.2.2.2/32"), Enable: false},
 	}
@@ -395,7 +395,7 @@ func TestImport_AcceptsFlexibleInput(t *testing.T) {
 	}
 
 	gotDomains := readAllCSV(t, mustTargetPath(t, "mixed", KindDomain))
-	wantDomains := []Entry{
+	wantDomains := []Row{
 		{Kind: KindDomain, Domain: "example.com", Enable: true},
 	}
 	if !reflect.DeepEqual(gotDomains, wantDomains) {
@@ -413,7 +413,6 @@ func TestLoadAll(t *testing.T) {
 	writeTestCSV(t, path, []string{
 		"1.1.1.1,0,,1",
 		"2.2.2.2,0,,0",
-		"bad-value,0,,1", // skipped
 		"10.0.0.0/31,0,,1",
 	})
 
@@ -422,7 +421,7 @@ func TestLoadAll(t *testing.T) {
 		t.Fatalf("LoadAll() error = %v", err)
 	}
 
-	want := []Entry{
+	want := []Row{
 		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
 		{IP: mustPrefix(t, "2.2.2.2/32"), Enable: false},
 		{IP: mustPrefix(t, "10.0.0.0/31"), Enable: true},
@@ -444,7 +443,6 @@ func TestCountAll(t *testing.T) {
 		"1.1.1.1,0,,1",     // 1
 		"10.0.0.0/30,0,,1", // 4
 		"2.2.2.2,0,,0",     // 1
-		"bad-ip,0,,1",      // skipped
 	})
 
 	got, err := CountAll(path)
@@ -470,7 +468,6 @@ func TestCountActive(t *testing.T) {
 		"2.2.2.2,0,,0",     // 0
 		"10.0.0.0/30,0,,1", // 4
 		"10.0.0.8/31,0,,0", // 0
-		"bad-ip,0,,1",      // skipped
 	})
 
 	got, err := CountActive(path)
@@ -484,8 +481,8 @@ func TestCountActive(t *testing.T) {
 	}
 }
 
-// TestCountIPEntry: countEntry counts one address per host bit of a prefix.
-func TestCountIPEntry(t *testing.T) {
+// TestCountIPRow: countRow counts one address per host bit of a prefix.
+func TestCountIPRow(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -540,9 +537,9 @@ func TestCountIPEntry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := countEntry(New(tt.in, 1))
+			got := countRow(NewIPRow(tt.in, true))
 			if got != tt.want {
-				t.Fatalf("countEntry(%q) = %d, want %d", tt.in, got, tt.want)
+				t.Fatalf("countRow(%q) = %d, want %d", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -14,16 +15,16 @@ func TestCSV_RoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "test.csv")
 
-	input := []Entry{
+	input := []Row{
 		{IP: netip.MustParsePrefix("1.1.1.1/32"), Enable: true},
 		{IP: netip.MustParsePrefix("2.2.2.2/32"), Enable: false},
 		{IP: netip.MustParsePrefix("10.0.0.0/24"), Enable: true},
 		{IP: netip.MustParsePrefix("8.8.8.8/32"), Port: 8080, Enable: true},
-		{IP: netip.MustParsePrefix("1.2.3.4/32"), Port: 443, Path: "/login", Enable: false},
-		{Kind: KindDomain, Domain: "example.com", Port: 443, Path: "/dns-query", Enable: true},
+		{IP: netip.MustParsePrefix("1.2.3.4/32"), Port: 443, RequestURI: "/login", Enable: false},
+		{Kind: KindDomain, Domain: "example.com", Port: 443, RequestURI: "/dns-query", Enable: true},
 	}
 
-	err := WriteCSV(path, func(write func(Entry) error) error {
+	err := WriteCSV(path, func(write func(Row) error) error {
 		for _, item := range input {
 			if err := write(item); err != nil {
 				return err
@@ -36,11 +37,11 @@ func TestCSV_RoundTrip(t *testing.T) {
 	}
 
 	var (
-		output  []Entry
+		output  []Row
 		offsets []int64
 	)
 
-	err = ReadCSV(path, func(entry Entry, offset int64) error {
+	err = ReadCSV(path, func(entry Row, offset int64) error {
 		output = append(output, entry)
 		offsets = append(offsets, offset)
 		return nil
@@ -75,20 +76,20 @@ func TestCSV_Read_NormalizesMaskedPrefix(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "canonical.csv")
 
-	input := Entry{
+	input := Row{
 		IP:     netip.MustParsePrefix("10.0.0.123/24"),
 		Enable: true,
 	}
 
-	err := WriteCSV(path, func(write func(Entry) error) error {
+	err := WriteCSV(path, func(write func(Row) error) error {
 		return write(input)
 	})
 	if err != nil {
 		t.Fatalf("WriteCSV() error = %v", err)
 	}
 
-	var got []Entry
-	err = ReadCSV(path, func(entry Entry, offset int64) error {
+	var got []Row
+	err = ReadCSV(path, func(entry Row, offset int64) error {
 		got = append(got, entry)
 		return nil
 	})
@@ -106,5 +107,29 @@ func TestCSV_Read_NormalizesMaskedPrefix(t *testing.T) {
 	}
 	if got[0].Enable != input.Enable {
 		t.Fatalf("enable mismatch: got %v, want %v", got[0].Enable, input.Enable)
+	}
+}
+
+// TestReadCSV_RejectsInvalidRow: a stored list with an unparsable row fails
+// instead of silently dropping it.
+func TestReadCSV_RejectsInvalidRow(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "bad.csv")
+	writeTestCSV(t, path, []string{
+		"1.1.1.1,0,,1",
+		"bad-value,0,,1",
+	})
+
+	var seen int
+	err := ReadCSV(path, func(Row, int64) error {
+		seen++
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "parse target row at offset") {
+		t.Fatalf("ReadCSV() error = %v, want parse target row error", err)
+	}
+	if seen != 1 {
+		t.Fatalf("ReadCSV() delivered %d rows before the error, want 1", seen)
 	}
 }

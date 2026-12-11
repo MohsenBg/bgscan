@@ -1,36 +1,41 @@
 package target
 
-import "github.com/MohsenBg/bgscan/internal/core/fileutil"
+import (
+	"fmt"
 
-// WriteCSV writes a stream of Entry values to a CSV file.
+	"github.com/MohsenBg/bgscan/internal/core/fileutil"
+)
+
+// WriteCSV writes a stream of Row values to a CSV file.
 // The provided callback receives a writer function that writes a single row.
-func WriteCSV(path string, fn func(func(Entry) error) error) error {
-	return fileutil.StreamWriteCSV(path, DefaultCSVConfig, func(write func([]string) error) error {
-		return fn(func(item Entry) error {
+func WriteCSV(path string, fn func(func(Row) error) error) error {
+	return fileutil.StreamWriteCSV(path, csvConfig, func(write func([]string) error) error {
+		return fn(func(item Row) error {
 			return write(item.EncodeCSV())
 		})
 	})
 }
 
-// ReadCSV streams rows along with their raw disk byte offset position.
-func ReadCSV(path string, fn func(Entry, int64) error) error {
-	return fileutil.StreamCSVWithOffset(path, DefaultCSVConfig, func(rec []string, offset int64) error {
-		entry, err := ParseRecord(rec)
+// ReadCSV streams canonical rows along with their raw disk byte offset
+// position. A row that fails to parse is an error: stored lists must be valid.
+func ReadCSV(path string, fn func(Row, int64) error) error {
+	return fileutil.StreamCSVWithOffset(path, csvConfig, func(rec []string, offset int64) error {
+		row, err := ParseRecord(rec)
 		if err != nil {
-			return nil
+			return fmt.Errorf("parse target row at offset %d: %w", offset, err)
 		}
-		return fn(entry, offset)
+		return fn(row, offset)
 	})
 }
 
-// ReadInputCSV streams a user-supplied import list, accepting the older column
-// counts. Stored target lists are read with ReadCSV, which is strict.
-func ReadInputCSV(path string, fn func(Entry, int64) error) error {
-	return fileutil.StreamCSVWithOffset(path, DefaultCSVConfig, func(rec []string, offset int64) error {
-		entry, err := ParseInputRecord(rec)
+// ReadImportCSV streams a user-supplied import list, accepting the older
+// column counts and skipping rows that do not parse.
+func ReadImportCSV(path string, fn func(Row, int64) error) error {
+	return fileutil.StreamCSVWithOffset(path, csvConfig, func(rec []string, offset int64) error {
+		row, err := ParseInputRecord(rec)
 		if err != nil {
 			return nil
 		}
-		return fn(entry, offset)
+		return fn(row, offset)
 	})
 }

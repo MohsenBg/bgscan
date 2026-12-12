@@ -2,12 +2,10 @@ package target
 
 import (
 	"bufio"
-	"context"
 	"encoding/csv"
 	"fmt"
 	"io"
 	"math/big"
-	"math/bits"
 	"math/rand"
 	"net/netip"
 	"os"
@@ -30,11 +28,35 @@ const avgLineBytes = 20
 const maxIndexPrealloc = 1 << 20
 
 // cidrRow is one CIDR range found while reading the file.
-// There is usually only a handful of these, so keeping an Entry is cheap.
+// There is usually only a handful of these, so keeping a Row is cheap.
 type cidrRow struct {
 	start netip.Addr
 	size  *big.Int
-	entry Entry
+	row   Row
+}
+
+// CIDRBlock is one contiguous run of addresses in the shuffle index.
+//
+// Row is the row the block came from. Port, URI, and enable are the same for
+// every address the block expands into, so the block keeps one copy instead
+// of the index storing a full Row per address.
+type CIDRBlock struct {
+	StartIP   netip.Addr
+	TotalIPs  uint64
+	GlobalIdx uint64 // index of StartIP in the global address space
+	Row       Row
+}
+
+// MasterIndexer is the shuffle index for a list. CIDR ranges stay ranges;
+// single IPs and domains are kept as byte offsets into the file and read on
+// demand.
+type MasterIndexer struct {
+	FilePath      string
+	CIDRBlocks    []CIDRBlock
+	SingleOffsets []int64
+	TotalCIDRIPs  uint64
+	TotalSingles  uint64
+	GrandTotal    uint64
 }
 
 // NewMasterIndexer builds the index streamActiveShuffled walks.
@@ -72,7 +94,7 @@ func NewMasterIndexer(log *logger.Logger, filePath string) (*MasterIndexer, erro
 	points := make([]int64, 0, int(prealloc))
 	var cidrs []cidrRow
 
-	err = ReadCSV(filePath, func(row Entry, offset int64) error {
+	err = ReadCSV(filePath, func(row Row, offset int64) error {
 		if !row.Enable {
 			return nil
 		}
@@ -88,8 +110,8 @@ func NewMasterIndexer(log *logger.Logger, filePath string) (*MasterIndexer, erro
 		addr := prefix.Addr()
 		cidrs = append(cidrs, cidrRow{
 			start: addr,
-			size:  new(big.Int).Lsh(big.NewInt(1), uint(addr.BitLen()-prefix.Bits())), //
-			entry: row,
+			size:  new(big.Int).Lsh(big.NewInt(1), uint(addr.BitLen()-prefix.Bits())),
+			row:   row,
 		})
 		return nil
 	})
@@ -133,7 +155,7 @@ func (mi *MasterIndexer) buildDirect(cidrs []cidrRow) {
 			StartIP:   c.start,
 			TotalIPs:  count,
 			GlobalIdx: mi.TotalCIDRIPs,
-			Entry:     c.entry,
+			Row:       c.row,
 		})
 		mi.TotalCIDRIPs = saturatingAdd(mi.TotalCIDRIPs, count)
 	}
@@ -160,7 +182,7 @@ func (mi *MasterIndexer) buildSampled(cidrs []cidrRow, totalCount, maxUint64 *bi
 			StartIP:   addBigOffset(c.start, offset),
 			TotalIPs:  quota,
 			GlobalIdx: mi.TotalCIDRIPs,
-			Entry:     c.entry,
+			Row:       c.row,
 		})
 		mi.TotalCIDRIPs = saturatingAdd(mi.TotalCIDRIPs, quota)
 	}
@@ -208,91 +230,9 @@ func (p *permuter) at(i uint64) uint64 {
 	return x
 }
 
-// streamActiveShuffled walks the index in pseudo-random order, so memory
-// stays flat no matter how many addresses the list holds.
-func streamActiveShuffled(log *logger.Logger, ctx context.Context, path string, limit uint64, out chan<- Entry) error {
-	indexer, err := NewMasterIndexer(log, path)
-	if err != nil {
-		return fmt.Errorf("shuffled pre-scan initialization failed: %w", err)
-	}
-	if indexer.GrandTotal == 0 {
-		return nil
-	}
-
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			log.Error("failed to close file: %v", err)
-		}
-	}()
-
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-
-	// Round the range up to a power of two so rejection stays under 50%.
-	// Past 2^63 there is no bigger power of two, so use all 64 bits.
-	nbits := uint(64)
-	if indexer.GrandTotal <= 1<<63 {
-		nbits = uint(bits.Len64(indexer.GrandTotal))
-		if indexer.GrandTotal&(indexer.GrandTotal-1) == 0 {
-			nbits-- // already a power of two
-		}
-	}
-	perm := newPermuter(nbits, rng)
-
-	// We only ever read one line at a time, so a small buffer is enough.
-	reader := bufio.NewReaderSize(file, 512)
-
-	var dispatched, count, ctr uint64
-	for dispatched < indexer.GrandTotal {
-		if limit > 0 && count >= limit {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		state := perm.at(ctr)
-		ctr++
-		if state >= indexer.GrandTotal {
-			continue // landed in the padding above GrandTotal
-		}
-
-		var entry Entry
-		if state < indexer.TotalCIDRIPs {
-			// An address inside a range.
-			block, addr := indexer.cidrBlockAt(state)
-			entry = block.Entry
-			entry.IP = netip.PrefixFrom(addr, addr.BitLen())
-		} else {
-			// A single IP or a domain: read its row by offset.
-			var err error
-			entry, err = readEntryAtCSVOffset(file, reader, indexer.SingleOffsets[state-indexer.TotalCIDRIPs])
-			if err != nil {
-				// Skip unreadable lines rather than aborting the whole scan.
-				dispatched++
-				continue
-			}
-		}
-
-		select {
-		case out <- entry:
-			count++
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		dispatched++
-	}
-	return nil
-}
-
 // cidrBlockAt finds the block owning globalIdx and returns it together with
 // the address at that offset inside it. The block carries the source row, so
-// the caller can copy its port and path onto the address.
+// the caller can copy its port and URI onto the address.
 func (mi *MasterIndexer) cidrBlockAt(globalIdx uint64) (CIDRBlock, netip.Addr) {
 	// Last block whose GlobalIdx <= globalIdx.
 	i := sort.Search(len(mi.CIDRBlocks), func(i int) bool {
@@ -327,69 +267,60 @@ func addBigOffset(addr netip.Addr, offset *big.Int) netip.Addr {
 	return netip.AddrFrom16(out).Unmap()
 }
 
-// readEntryAtCSVOffset seeks to a byte offset and parses the row there.
+// readRowAtCSVOffset seeks to a byte offset and parses the row there.
 // The row can be a single IP or a domain.
 //
 // The index was built from this same file, so the row is expected to still
 // be a canonical record.
-func readEntryAtCSVOffset(file *os.File, reader *bufio.Reader, offset int64) (Entry, error) {
+func readRowAtCSVOffset(file *os.File, reader *bufio.Reader, offset int64) (Row, error) {
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return Entry{}, err
+		return Row{}, err
 	}
 	reader.Reset(file)
 	lineBytes, err := reader.ReadBytes('\n')
 	if err != nil && err != io.EOF {
-		return Entry{}, err
+		return Row{}, err
 	}
 	line := strings.TrimSpace(string(lineBytes))
 	if line == "" {
-		return Entry{}, fmt.Errorf("empty target row at offset %d", offset)
+		return Row{}, fmt.Errorf("empty target row at offset %d", offset)
 	}
 
 	// Fast path: no quotes means plain fields. Splitting is much cheaper than
-	// creating a csv.Reader for every entry. If the field count is not what
+	// creating a csv.Reader for every row. If the field count is not what
 	// we expect, fall through to the full CSV parser.
 	if !strings.ContainsRune(line, '"') {
-		rec := strings.Split(line, string(DefaultCSVConfig.Comma))
+		rec := strings.Split(line, string(csvConfig.Comma))
 		if len(rec) == 4 {
-			if DefaultCSVConfig.TrimLeadingSpace {
+			if csvConfig.TrimLeadingSpace {
 				for i := range rec {
 					rec[i] = strings.TrimLeft(rec[i], " \t")
 				}
 			}
-			entry, err := ParseRecord(rec)
+			row, err := ParseRecord(rec)
 			if err != nil {
-				return Entry{}, fmt.Errorf("target row at offset %d: %w", offset, err)
+				return Row{}, fmt.Errorf("target row at offset %d: %w", offset, err)
 			}
-			return entry, nil
+			return row, nil
 		}
 	}
 
-	// Slow path: a path may contain a comma or quotes, so parse the line the
+	// Slow path: a URI may contain a comma or quotes, so parse the line the
 	// way ReadCSV does.
 	cr := csv.NewReader(strings.NewReader(line))
-	cr.Comma = DefaultCSVConfig.Comma
-	cr.FieldsPerRecord = DefaultCSVConfig.FieldsPerRecord
-	cr.LazyQuotes = DefaultCSVConfig.LazyQuotes
-	cr.TrimLeadingSpace = DefaultCSVConfig.TrimLeadingSpace
+	cr.Comma = csvConfig.Comma
+	cr.FieldsPerRecord = csvConfig.FieldsPerRecord
+	cr.LazyQuotes = csvConfig.LazyQuotes
+	cr.TrimLeadingSpace = csvConfig.TrimLeadingSpace
 
 	rec, err := cr.Read()
 	if err != nil {
-		return Entry{}, fmt.Errorf("read target row at offset %d: %w", offset, err)
+		return Row{}, fmt.Errorf("read target row at offset %d: %w", offset, err)
 	}
 
-	entry, err := ParseRecord(rec)
+	row, err := ParseRecord(rec)
 	if err != nil {
-		return Entry{}, fmt.Errorf("target row at offset %d: %w", offset, err)
+		return Row{}, fmt.Errorf("target row at offset %d: %w", offset, err)
 	}
-	return entry, nil
-}
-
-// saturatingAdd adds a+b, clamping at MaxUint64 instead of wrapping.
-func saturatingAdd(a, b uint64) uint64 {
-	sum := a + b
-	if sum < a {
-		return ^uint64(0)
-	}
-	return sum
+	return row, nil
 }

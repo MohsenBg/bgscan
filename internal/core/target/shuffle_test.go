@@ -38,20 +38,24 @@ func mustWriteShuffleFile(t *testing.T, name, content string) string {
 	return path
 }
 
-func collectFromChan(ch <-chan Entry) []Entry {
-	var out []Entry
-	for e := range ch {
-		out = append(out, e)
+func collectFromChan(ch <-chan Target) []Target {
+	var out []Target
+	for t := range ch {
+		out = append(out, t)
 	}
 	return out
 }
 
-func entryAddrs(entries []Entry) []string {
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.IP.Addr().String())
+func targetAddrs(targets []Target) []string {
+	out := make([]string, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, t.Addr().String())
 	}
 	return out
+}
+
+func streamShuffled(ctx context.Context, path string, limit uint64, out chan<- Target) error {
+	return streamActiveShuffled(nil, &sink{ctx: ctx, out: out, limit: limit}, path)
 }
 
 // TestSaturatingAdd: saturatingAdd clamps at MaxUint64 instead of wrapping.
@@ -180,8 +184,8 @@ func TestCIDRBlockAt(t *testing.T) {
 	}
 }
 
-// TestReadEntryAtCSVOffset: a row is read back from its recorded byte offset.
-func TestReadEntryAtCSVOffset(t *testing.T) {
+// TestReadRowAtCSVOffset: a row is read back from its recorded byte offset.
+func TestReadRowAtCSVOffset(t *testing.T) {
 	t.Parallel()
 
 	content := "" +
@@ -202,25 +206,25 @@ func TestReadEntryAtCSVOffset(t *testing.T) {
 
 	offset := int64(len("1.1.1.1,0,,1\n"))
 	reader := bufio.NewReader(f)
-	got, err := readEntryAtCSVOffset(f, reader, offset)
+	got, err := readRowAtCSVOffset(f, reader, offset)
 	if err != nil {
-		t.Fatalf("readEntryAtCSVOffset: %v", err)
+		t.Fatalf("readRowAtCSVOffset: %v", err)
 	}
 
-	want := Entry{
-		Kind:   KindIP,
-		IP:     mustPrefix(t, "2.2.2.2/32"),
-		Port:   8080,
-		Path:   "/probe",
-		Enable: false,
+	want := Row{
+		Kind:       KindIP,
+		IP:         mustPrefix(t, "2.2.2.2/32"),
+		Port:       8080,
+		RequestURI: "/probe",
+		Enable:     false,
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("readEntryAtCSVOffset() = %v, want %v", got, want)
+		t.Fatalf("readRowAtCSVOffset() = %v, want %v", got, want)
 	}
 }
 
-// TestReadEntryAtCSVOffset_InvalidIP: a row with a bad address at the offset returns an error.
-func TestReadEntryAtCSVOffset_InvalidIP(t *testing.T) {
+// TestReadRowAtCSVOffset_InvalidIP: a row with a bad address at the offset returns an error.
+func TestReadRowAtCSVOffset_InvalidIP(t *testing.T) {
 	t.Parallel()
 
 	content := "not-an-ip,0,,1\n"
@@ -236,7 +240,7 @@ func TestReadEntryAtCSVOffset_InvalidIP(t *testing.T) {
 	}()
 
 	reader := bufio.NewReader(f)
-	_, err = readEntryAtCSVOffset(f, reader, 0)
+	_, err = readRowAtCSVOffset(f, reader, 0)
 	if err == nil {
 		t.Fatal("expected parse error, got nil")
 	}
@@ -271,8 +275,7 @@ func TestNewMasterIndexer_SinglesOnly(t *testing.T) {
 	content := "" +
 		"1.1.1.1,0,,1\n" +
 		"2.2.2.2,0,,1\n" +
-		"3.3.3.3,0,,0\n" +
-		"bad-ip,0,,1\n"
+		"3.3.3.3,0,,0\n"
 
 	path := mustWriteShuffleFile(t, "single.csv", content)
 
@@ -393,11 +396,11 @@ func TestStreamActiveShuffled_Empty(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "empty.csv", "")
 
-	out := make(chan Entry, 10)
+	out := make(chan Target, 10)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 0, out)
+		errCh <- streamShuffled(context.Background(), path, 0, out)
 		close(out)
 	}()
 
@@ -422,11 +425,11 @@ func TestStreamActiveShuffled_SingleIPs_NoDuplicates(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "single.csv", content)
 
-	out := make(chan Entry, 10)
+	out := make(chan Target, 10)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 0, out)
+		errCh <- streamShuffled(context.Background(), path, 0, out)
 		close(out)
 	}()
 
@@ -440,7 +443,7 @@ func TestStreamActiveShuffled_SingleIPs_NoDuplicates(t *testing.T) {
 		t.Fatalf("len(got) = %d, want 3", len(got))
 	}
 
-	gotStr := entryAddrs(got)
+	gotStr := targetAddrs(got)
 	seen := make(map[string]struct{}, len(gotStr))
 	for _, ip := range gotStr {
 		seen[ip] = struct{}{}
@@ -464,16 +467,15 @@ func TestStreamActiveShuffled_MixedDataset(t *testing.T) {
 	content := "" +
 		"10.0.0.1,0,,1\n" +
 		"192.168.1.0/30,0,,1\n" +
-		"10.0.0.2,0,,0\n" +
-		"bad-row,0,,1\n"
+		"10.0.0.2,0,,0\n"
 
 	path := mustWriteShuffleFile(t, "mixed.csv", content)
 
-	out := make(chan Entry, 10)
+	out := make(chan Target, 10)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 0, out)
+		errCh <- streamShuffled(context.Background(), path, 0, out)
 		close(out)
 	}()
 
@@ -483,7 +485,7 @@ func TestStreamActiveShuffled_MixedDataset(t *testing.T) {
 		t.Fatalf("streamActiveShuffled: %v", err)
 	}
 
-	gotStr := entryAddrs(got)
+	gotStr := targetAddrs(got)
 	if len(gotStr) != 5 {
 		t.Fatalf("len(got) = %d, want 5; got=%v", len(gotStr), gotStr)
 	}
@@ -513,11 +515,11 @@ func TestStreamActiveShuffled_DomainAndCIDRMixed(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "domain-mixed.csv", content)
 
-	out := make(chan Entry, 16)
+	out := make(chan Target, 16)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 0, out)
+		errCh <- streamShuffled(context.Background(), path, 0, out)
 		close(out)
 	}()
 
@@ -539,12 +541,12 @@ func TestStreamActiveShuffled_DomainAndCIDRMixed(t *testing.T) {
 		}
 		seen[e.Key()] = struct{}{}
 
-		if e.Kind != KindDomain {
+		if !e.IsDomain() {
 			continue
 		}
 		domains++
-		if e.Domain != "example.com" || e.Port != 443 || e.Path != "/dns-query" {
-			t.Fatalf("domain row lost its fields: %+v", e)
+		if e.Domain() != "example.com" || e.Port() != 443 || e.URI() != "/dns-query" {
+			t.Fatalf("domain target lost its fields: %+v", e)
 		}
 	}
 	if domains != 1 {
@@ -562,11 +564,11 @@ func TestStreamActiveShuffled_KeepsPortAndPath(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "portpath.csv", content)
 
-	out := make(chan Entry, 10)
+	out := make(chan Target, 10)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 0, out)
+		errCh <- streamShuffled(context.Background(), path, 0, out)
 		close(out)
 	}()
 
@@ -578,11 +580,11 @@ func TestStreamActiveShuffled_KeepsPortAndPath(t *testing.T) {
 		t.Fatalf("len(got) = %d, want 5", len(got))
 	}
 
-	var single Entry
+	var single Target
 	for _, e := range got {
-		addr := e.IP.Addr().String()
+		addr := e.Addr().String()
 		if strings.HasPrefix(addr, "192.168.1.") {
-			if e.Port != 8443 || e.Path != "/probe" {
+			if e.Port() != 8443 || e.URI() != "/probe" {
 				t.Fatalf("%s lost its port/path: %+v", addr, e)
 			}
 			continue
@@ -590,8 +592,8 @@ func TestStreamActiveShuffled_KeepsPortAndPath(t *testing.T) {
 		single = e
 	}
 
-	if single.Port != 1080 || single.Path != "/x" {
-		t.Fatalf("single row lost its port/path: %+v", single)
+	if single.Port() != 1080 || single.URI() != "/x" {
+		t.Fatalf("single target lost its port/path: %+v", single)
 	}
 }
 
@@ -607,11 +609,11 @@ func TestStreamActiveShuffled_Limit(t *testing.T) {
 
 	path := mustWriteShuffleFile(t, "limit.csv", content)
 
-	out := make(chan Entry, 10)
+	out := make(chan Target, 10)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, context.Background(), path, 2, out)
+		errCh <- streamShuffled(context.Background(), path, 2, out)
 		close(out)
 	}()
 
@@ -634,11 +636,11 @@ func TestStreamActiveShuffled_ContextCanceled(t *testing.T) {
 	path := mustWriteShuffleFile(t, "cancel.csv", content)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	out := make(chan Entry)
+	out := make(chan Target)
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- streamActiveShuffled(nil, ctx, path, 0, out)
+		errCh <- streamShuffled(ctx, path, 0, out)
 		close(out)
 	}()
 

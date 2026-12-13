@@ -234,3 +234,22 @@ func TestTarget_ResolvedEncodeCSV(t *testing.T) {
 		t.Errorf("EncodeCSV() = %v, want %v", got, want)
 	}
 }
+
+// TestTarget_WithPort checks WithPort sets the port on a copy without
+// touching the original target.
+func TestTarget_WithPort(t *testing.T) {
+	t.Parallel()
+
+	base := NewDomainTarget("example.com", 0, "/a")
+	withPort := base.WithPort(8443)
+
+	if base.Port() != 0 {
+		t.Fatalf("WithPort mutated the original target port: %d", base.Port())
+	}
+	if withPort.Port() != 8443 {
+		t.Fatalf("Port() = %d, want 8443", withPort.Port())
+	}
+	if !withPort.IsDomain() || withPort.Domain() != "example.com" || withPort.URI() != "/a" {
+		t.Fatalf("WithPort lost target fields: %+v", withPort)
+	}
+}

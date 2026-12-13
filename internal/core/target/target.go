@@ -49,6 +49,9 @@ func (t Target) IsIP() bool { return t.kind == KindIP }
 // IsDomain reports whether the target came from a domain row.
 func (t Target) IsDomain() bool { return t.kind == KindDomain }
 
+// Kind returns the target's origin kind, KindIP or KindDomain.
+func (t Target) Kind() Kind { return t.kind }
+
 // IsResolved reports whether a domain target has been resolved to an address.
 func (t Target) IsResolved() bool { return t.kind == KindDomain && t.addr.IsValid() }
 
@@ -69,6 +72,13 @@ func (t Target) Port() uint16 { return t.port }
 // a resolution or probe supplies the address of a domain target.
 func (t Target) WithAddr(addr netip.Addr) Target {
 	t.addr = addr
+	return t
+}
+
+// WithPort returns a copy of the target with port set, recording the port
+// that was actually probed.
+func (t Target) WithPort(port uint16) Target {
+	t.port = port
 	return t
 }
 

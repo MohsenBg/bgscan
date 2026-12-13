@@ -66,6 +66,16 @@ func ParseRecord(rec []string) (Row, error) {
 	return row, nil
 }
 
+// ParseTargetRecord parses the leading target cells of one stored result
+// record into a probe Target. IP records must be single addresses.
+func ParseTargetRecord(rec []string) (Target, error) {
+	row, err := ParseRecord(rec)
+	if err != nil {
+		return Target{}, err
+	}
+	return row.ToTarget()
+}
+
 // ParseInputRecord parses a user-supplied row.
 //
 // Stored target lists use ParseRecord and always carry four columns. Import is

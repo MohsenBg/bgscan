@@ -326,20 +326,20 @@ func destination(ip netip.Addr, mode string) net.Addr {
 	return &net.IPAddr{IP: stdIP}
 }
 
-// Input returns target.KindIP, the only target kind Run accepts.
-func (*ICMPProbe) Input() target.Kind {
-	return target.KindIP
+// Kinds returns AcceptIP: ICMP needs an address, never a domain.
+func (*ICMPProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP
 }
 
 // Run pings the target address, retrying up to the configured Tries limit.
-// Domain targets are refused: ICMP needs an address, and nothing resolves
-// names yet.
-func (p *ICMPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	if entry.Kind != target.KindIP {
-		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, entry.Domain)
+// Unresolved domain targets are refused: ICMP needs an address. A resolved
+// domain carries its address and is accepted.
+func (p *ICMPProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	ip := t.Addr()
+	if !ip.IsValid() {
+		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, t.Domain())
 	}
 
-	ip := entry.IP.Addr()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -359,10 +359,12 @@ func (p *ICMPProbe) Run(ctx context.Context, entry target.Entry) (result.Result,
 		}
 
 		return ICMPResult{
-			Entry:   entry,
-			Latency: p.clock.Now().Sub(start),
-			Tries:   i + 1,
-			Mode:    p.modeFor(ip),
+			BaseResult: probe.BaseResult{
+				Target:  t,
+				Latency: p.clock.Now().Sub(start),
+			},
+			Tries: i + 1,
+			Mode:  p.modeFor(ip),
 		}, nil
 	}
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
@@ -20,13 +21,10 @@ func mustAddr(t *testing.T, s string) netip.Addr {
 	return ip
 }
 
-// mustEntry wraps an address in the single-address row a probe now receives.
-func mustEntry(t *testing.T, s string) target.Entry {
+// mustTarget wraps an address in the single-address probe target.
+func mustTarget(t *testing.T, s string) target.Target {
 	t.Helper()
-
-	addr := mustAddr(t, s)
-
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+	return target.NewIPTarget(mustAddr(t, s), 0, "")
 }
 
 // TestICMPResult_Key checks icmp result key.
@@ -34,13 +32,10 @@ func TestICMPResult_Key(t *testing.T) {
 	t.Parallel()
 
 	r := ICMPResult{
-		Entry: mustEntry(t, "1.2.3.4"),
+		BaseResult: probe.BaseResult{Target: mustTarget(t, "1.2.3.4")},
 	}
 
-	got := r.Key()
-	want := mustEntry(t, "1.2.3.4").Key()
-
-	if got != want {
+	if got, want := r.Key(), mustTarget(t, "1.2.3.4").Key(); got != want {
 		t.Fatalf("Key() = %q, want %q", got, want)
 	}
 }
@@ -49,10 +44,7 @@ func TestICMPResult_Key(t *testing.T) {
 func TestICMPResult_KeyType(t *testing.T) {
 	t.Parallel()
 
-	r := ICMPResult{}
-	got := r.KeyType()
-
-	if got != target.KindIP {
+	if got := (ICMPResult{}).KeyType(); got != target.KindIP {
 		t.Fatalf("KeyType() = %v, want %v", got, target.KindIP)
 	}
 }
@@ -61,22 +53,13 @@ func TestICMPResult_KeyType(t *testing.T) {
 func TestICMPResult_Equal(t *testing.T) {
 	t.Parallel()
 
-	base := ICMPResult{
-		Entry: mustEntry(t, "8.8.8.8"),
-	}
-
-	same := ICMPResult{
-		Entry: mustEntry(t, "8.8.8.8"),
-	}
-
-	diff := ICMPResult{
-		Entry: mustEntry(t, "1.1.1.1"),
-	}
+	base := ICMPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "8.8.8.8")}}
+	same := ICMPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "8.8.8.8")}}
+	diff := ICMPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "1.1.1.1")}}
 
 	if !base.Equal(same) {
 		t.Fatal("Equal() = false, want true for same IP")
 	}
-
 	if base.Equal(diff) {
 		t.Fatal("Equal() = true, want false for different IP")
 	}
@@ -87,10 +70,12 @@ func TestICMPResult_ToRecord(t *testing.T) {
 	t.Parallel()
 
 	r := ICMPResult{
-		Entry:   mustEntry(t, "192.0.2.1"),
-		Latency: 25 * time.Millisecond,
-		Tries:   3,
-		Mode:    "raw",
+		BaseResult: probe.BaseResult{
+			Target:  mustTarget(t, "192.0.2.1"),
+			Latency: 25 * time.Millisecond,
+		},
+		Tries: 3,
+		Mode:  "raw",
 	}
 
 	got := r.ToRecord()
@@ -107,7 +92,6 @@ func TestICMPResult_ToRecord(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("len(ToRecord()) = %d, want %d", len(got), len(want))
 	}
-
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("ToRecord()[%d] = %q, want %q", i, got[i], want[i])
@@ -120,10 +104,12 @@ func TestICMPResult_ToRecord_DefaultTries(t *testing.T) {
 	t.Parallel()
 
 	r := ICMPResult{
-		Entry:   mustEntry(t, "192.0.2.2"),
-		Latency: 10 * time.Millisecond,
-		Tries:   0,
-		Mode:    "udp",
+		BaseResult: probe.BaseResult{
+			Target:  mustTarget(t, "192.0.2.2"),
+			Latency: 10 * time.Millisecond,
+		},
+		Tries: 0,
+		Mode:  "udp",
 	}
 
 	got := r.ToRecord()
@@ -140,7 +126,6 @@ func TestICMPResult_ToRecord_DefaultTries(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("len(ToRecord()) = %d, want %d", len(got), len(want))
 	}
-
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("ToRecord()[%d] = %q, want %q", i, got[i], want[i])
@@ -153,53 +138,23 @@ func TestICMPResult_Score(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		r    ICMPResult
-		want float64
+		name    string
+		latency time.Duration
+		want    float64
 	}{
-		{
-			name: "1ms",
-			r: ICMPResult{
-				Latency: 1 * time.Millisecond,
-			},
-			want: 1000.0,
-		},
-		{
-			name: "10ms",
-			r: ICMPResult{
-				Latency: 10 * time.Millisecond,
-			},
-			want: 100.0,
-		},
-		{
-			name: "250ms",
-			r: ICMPResult{
-				Latency: 250 * time.Millisecond,
-			},
-			want: 4.0,
-		},
-		{
-			name: "sub-millisecond clamps to 1ms",
-			r: ICMPResult{
-				Latency: 500 * time.Microsecond,
-			},
-			want: 1000.0,
-		},
-		{
-			name: "zero clamps to 1ms",
-			r: ICMPResult{
-				Latency: 0,
-			},
-			want: 1000.0,
-		},
+		{"1ms", 1 * time.Millisecond, 1000.0},
+		{"10ms", 10 * time.Millisecond, 100.0},
+		{"250ms", 250 * time.Millisecond, 4.0},
+		{"sub-millisecond clamps to 1ms", 500 * time.Microsecond, 1000.0},
+		{"zero clamps to 1ms", 0, 1000.0},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := tt.r.Score()
-			if got != tt.want {
+			r := ICMPResult{BaseResult: probe.BaseResult{Latency: tt.latency}}
+			if got := r.Score(); got != tt.want {
 				t.Fatalf("Score() = %v, want %v", got, tt.want)
 			}
 		})
@@ -221,19 +176,15 @@ func TestParseICMPResult_MinimalRecord(t *testing.T) {
 	if !ok {
 		t.Fatalf("parseICMPResult() type = %T, want ICMPResult", got)
 	}
-
-	if r.Entry.IP.Addr() != mustAddr(t, "203.0.113.10") {
-		t.Fatalf("Entry.IP = %v, want %v", r.Entry.IP, mustAddr(t, "203.0.113.10"))
+	if r.Target.Addr() != mustAddr(t, "203.0.113.10") {
+		t.Fatalf("Target.Addr() = %v, want %v", r.Target.Addr(), mustAddr(t, "203.0.113.10"))
 	}
-
 	if r.Latency != 23*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", r.Latency, 23*time.Millisecond)
 	}
-
 	if r.Tries != 1 {
 		t.Fatalf("Tries = %d, want %d", r.Tries, 1)
 	}
-
 	if r.Mode != "" {
 		t.Fatalf("Mode = %q, want empty string", r.Mode)
 	}
@@ -250,30 +201,16 @@ func TestParseICMPResult_FullRecord(t *testing.T) {
 		t.Fatalf("parseICMPResult() error = %v", err)
 	}
 
-	r, ok := got.(ICMPResult)
-	if !ok {
-		t.Fatalf("parseICMPResult() type = %T, want ICMPResult", got)
+	r := got.(ICMPResult)
+	if r.Target.Addr() != mustAddr(t, "203.0.113.11") {
+		t.Fatalf("Target.Addr() = %v, want %v", r.Target.Addr(), mustAddr(t, "203.0.113.11"))
 	}
-
-	if r.Entry.IP.Addr() != mustAddr(t, "203.0.113.11") {
-		t.Fatalf("Entry.IP = %v, want %v", r.Entry.IP, mustAddr(t, "203.0.113.11"))
-	}
-
-	if r.Latency != 42*time.Millisecond {
-		t.Fatalf("Latency = %v, want %v", r.Latency, 42*time.Millisecond)
-	}
-
-	if r.Tries != 4 {
-		t.Fatalf("Tries = %d, want %d", r.Tries, 4)
-	}
-
-	if r.Mode != "udp" {
-		t.Fatalf("Mode = %q, want %q", r.Mode, "udp")
+	if r.Latency != 42*time.Millisecond || r.Tries != 4 || r.Mode != "udp" {
+		t.Fatalf("parsed = %+v, want latency=42ms tries=4 mode=udp", r)
 	}
 }
 
-// TestParseICMPResult_RoundsLatencyToMilliseconds checks parse icmp result rounds latency to
-// milliseconds.
+// TestParseICMPResult_RoundsLatencyToMilliseconds checks latency rounding.
 func TestParseICMPResult_RoundsLatencyToMilliseconds(t *testing.T) {
 	t.Parallel()
 
@@ -283,16 +220,12 @@ func TestParseICMPResult_RoundsLatencyToMilliseconds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseICMPResult() error = %v", err)
 	}
-
-	r := got.(ICMPResult)
-
-	if r.Latency != 2*time.Millisecond {
+	if r := got.(ICMPResult); r.Latency != 2*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", r.Latency, 2*time.Millisecond)
 	}
 }
 
-// TestParseICMPResult_MinimumLatencyIsOneMillisecond checks parse icmp result minimum latency is
-// one millisecond.
+// TestParseICMPResult_MinimumLatencyIsOneMillisecond checks the 1ms floor.
 func TestParseICMPResult_MinimumLatencyIsOneMillisecond(t *testing.T) {
 	t.Parallel()
 
@@ -302,101 +235,50 @@ func TestParseICMPResult_MinimumLatencyIsOneMillisecond(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseICMPResult() error = %v", err)
 	}
-
-	r := got.(ICMPResult)
-
-	if r.Latency != 1*time.Millisecond {
+	if r := got.(ICMPResult); r.Latency != 1*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", r.Latency, 1*time.Millisecond)
 	}
 }
 
-// TestParseICMPResult_TriesMinimumIsOne checks parse icmp result tries minimum is one.
+// TestParseICMPResult_TriesMinimumIsOne checks the tries floor.
 func TestParseICMPResult_TriesMinimumIsOne(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		rec  []string
-	}{
-		{
-			name: "tries zero",
-			rec:  []string{"203.0.113.14", "0", "", "1", "5ms", "0", "raw"},
-		},
-		{
-			name: "tries negative",
-			rec:  []string{"203.0.113.15", "0", "", "1", "5ms", "-3", "raw"},
-		},
-	}
+	for _, tries := range []string{"0", "-3"} {
+		rec := []string{"203.0.113.14", "0", "", "1", "5ms", tries, "raw"}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := parseICMPResult(tt.rec)
-			if err != nil {
-				t.Fatalf("parseICMPResult() error = %v", err)
-			}
-
-			r := got.(ICMPResult)
-
-			if r.Tries != 1 {
-				t.Fatalf("Tries = %d, want %d", r.Tries, 1)
-			}
-		})
+		got, err := parseICMPResult(rec)
+		if err != nil {
+			t.Fatalf("parseICMPResult(tries=%s) error = %v", tries, err)
+		}
+		if r := got.(ICMPResult); r.Tries != 1 {
+			t.Fatalf("Tries = %d, want 1", r.Tries)
+		}
 	}
 }
 
-// TestParseICMPResult_InvalidRecordLength checks parse icmp result invalid record length.
-func TestParseICMPResult_InvalidRecordLength(t *testing.T) {
+// TestParseICMPResult_InvalidRecords checks malformed records are rejected.
+func TestParseICMPResult_InvalidRecords(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		rec  []string
 	}{
-		{
-			name: "zero fields",
-			rec:  []string{},
-		},
-		{
-			name: "one field",
-			rec:  []string{"203.0.113.10"},
-		},
+		{"zero fields", []string{}},
+		{"short record", []string{"203.0.113.10", "0", "", "1", "10ms"}},
+		{"invalid latency", []string{"203.0.113.16", "0", "", "1", "not-a-duration", "1", ""}},
+		{"invalid tries", []string{"203.0.113.17", "0", "", "1", "10ms", "NaN", "udp"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := parseICMPResult(tt.rec)
-			if err == nil {
+			if got, err := parseICMPResult(tt.rec); err == nil {
 				t.Fatalf("expected error, got result = %#v", got)
 			}
 		})
-	}
-}
-
-// TestParseICMPResult_InvalidLatency checks parse icmp result invalid latency.
-func TestParseICMPResult_InvalidLatency(t *testing.T) {
-	t.Parallel()
-
-	rec := []string{"203.0.113.16", "0", "", "1", "not-a-duration", "1", ""}
-
-	got, err := parseICMPResult(rec)
-	if err == nil {
-		t.Fatalf("expected error, got result = %#v", got)
-	}
-}
-
-// TestParseICMPResult_InvalidTries checks parse icmp result invalid tries.
-func TestParseICMPResult_InvalidTries(t *testing.T) {
-	t.Parallel()
-
-	rec := []string{"203.0.113.17", "0", "", "1", "10ms", "NaN", "udp"}
-
-	got, err := parseICMPResult(rec)
-	if err == nil {
-		t.Fatalf("expected error, got result = %#v", got)
 	}
 }
 
@@ -407,11 +289,9 @@ func TestSchema(t *testing.T) {
 	if Schema.Name != "ICMP" {
 		t.Fatalf("Schema.Name = %q, want %q", Schema.Name, "ICMP")
 	}
-
 	if Schema.Directory != "icmp" {
 		t.Fatalf("Schema.Directory = %q, want %q", Schema.Directory, "icmp")
 	}
-
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}
@@ -430,21 +310,11 @@ func TestSchemaParser(t *testing.T) {
 	if !ok {
 		t.Fatalf("Schema.Parser() type = %T, want ICMPResult", got)
 	}
-
-	if r.Entry.IP.Addr() != mustAddr(t, "198.51.100.20") {
-		t.Fatalf("Entry.IP = %v, want %v", r.Entry.IP, mustAddr(t, "198.51.100.20"))
+	if r.Target.Addr() != mustAddr(t, "198.51.100.20") {
+		t.Fatalf("Target.Addr() = %v, want %v", r.Target.Addr(), mustAddr(t, "198.51.100.20"))
 	}
-
-	if r.Latency != 8*time.Millisecond {
-		t.Fatalf("Latency = %v, want %v", r.Latency, 8*time.Millisecond)
-	}
-
-	if r.Tries != 2 {
-		t.Fatalf("Tries = %d, want %d", r.Tries, 2)
-	}
-
-	if r.Mode != "raw" {
-		t.Fatalf("Mode = %q, want %q", r.Mode, "raw")
+	if r.Latency != 8*time.Millisecond || r.Tries != 2 || r.Mode != "raw" {
+		t.Fatalf("parsed = %+v, want latency=8ms tries=2 mode=raw", r)
 	}
 }
 

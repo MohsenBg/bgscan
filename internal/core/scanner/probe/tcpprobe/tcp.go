@@ -17,30 +17,75 @@ import (
 // TCPProbe verifies Layer-4 reachability and measures handshake RTT without
 // making assumptions about the application-layer protocol.
 type TCPProbe struct {
-	log     *logger.Logger
-	port    uint16
-	timeout time.Duration
-	dialer  net.Dialer
-	tries   uint16
+	log            *logger.Logger
+	dialer         net.Dialer
+	defaultPort    uint16
+	tries          uint16
+	dynamicPort    bool
+	resolveDomains bool
 }
 
-// NewTCPProbe creates a TCPProbe targeting the specified port.
-// If the port string is invalid or out of range, it defaults to 80.
-func NewTCPProbe(port string, timeout time.Duration, tries uint16, log *logger.Logger) probe.Probe {
-	p, err := strconv.ParseUint(port, 10, 16)
-	if err != nil {
-		p = 80
-	}
+// Option configures a TCPProbe.
+type Option func(*TCPProbe)
 
-	return &TCPProbe{
-		log:     log,
-		port:    uint16(p),
-		tries:   tries,
-		timeout: timeout,
+// WithDynamicPort makes the probe use the target's port when one is set,
+// falling back to the configured default port otherwise.
+func WithDynamicPort(enabled bool) Option {
+	return func(p *TCPProbe) { p.dynamicPort = enabled }
+}
+
+// WithResolveDomains tells the engine to resolve domain targets before the
+// probe runs, so only addresses reach it.
+func WithResolveDomains(enabled bool) Option {
+	return func(p *TCPProbe) { p.resolveDomains = enabled }
+}
+
+// WithPort sets the default target port.
+func WithPort(port uint16) Option {
+	return func(p *TCPProbe) {
+		if port != 0 {
+			p.defaultPort = port
+		}
+	}
+}
+
+// WithTimeout sets the connection timeout.
+func WithTimeout(timeout time.Duration) Option {
+	return func(p *TCPProbe) {
+		if timeout > 0 {
+			p.dialer.Timeout = timeout
+		}
+	}
+}
+
+// WithTries sets the number of connection attempts per target.
+func WithTries(tries uint16) Option {
+	return func(p *TCPProbe) {
+		if tries > 0 {
+			p.tries = tries
+		}
+	}
+}
+
+// NewTCPProbe creates a TCPProbe with defaults (port 80, 2s timeout, 1 try)
+// and applies opts.
+func NewTCPProbe(log *logger.Logger, opts ...Option) probe.Probe {
+	prb := &TCPProbe{
+		log:         log,
+		defaultPort: 80,
+		tries:       1,
 		dialer: net.Dialer{
-			Timeout: timeout,
+			Timeout: 2 * time.Second,
 		},
 	}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(prb)
+		}
+	}
+
+	return prb
 }
 
 // Schema returns the result schema for TCP probes.
@@ -53,21 +98,32 @@ func (p *TCPProbe) Init(_ context.Context) error {
 	return nil
 }
 
-// Input returns target.KindHost, so Run accepts IP and domain targets.
-func (p *TCPProbe) Input() target.Kind {
-	return target.KindHost
+// Kinds reports which target kinds the probe accepts. It accepts both IP and
+// domain targets by default; with ResolveDomains set, domains are resolved
+// before the probe runs and only addresses reach it.
+func (p *TCPProbe) Kinds() probe.Kindset {
+	if p.resolveDomains {
+		return probe.AcceptIP
+	}
+	return probe.AcceptIP | probe.AcceptDomain
 }
 
 // Run implements probe.Probe. It attempts up to `tries` TCP handshakes to the
 // target address. Timeouts are retried, while other errors (e.g., connection
 // refused) fail immediately to preserve scanning throughput. On success, it
 // returns a TCPResult with the latency of the first successful attempt.
-func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (p *TCPProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	address := net.JoinHostPort(entry.Host(), strconv.FormatUint(uint64(p.port), 10))
+	port := t.Port()
+	if !p.dynamicPort || port == 0 {
+		port = p.defaultPort
+	}
+
+	address := net.JoinHostPort(t.DialHost(), strconv.FormatUint(uint64(port), 10))
+
 	var lastErr error
 
 	for i := 0; i < int(p.tries); i++ {
@@ -88,11 +144,18 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 			p.log.Error("error closing connection: %v", err)
 		}
 
+		resolvedFrom := ""
+		if t.IsDomain() && t.Addr().IsValid() {
+			resolvedFrom = t.Addr().String()
+		}
+
 		return TCPResult{
-			Entry:   entry,
-			Port:    p.port,
-			Latency: rtt,
-			Tries:   i + 1,
+			BaseResult: probe.BaseResult{
+				Target:  t.WithPort(port),
+				Latency: rtt,
+			},
+			ResolvedFrom: resolvedFrom,
+			Tries:        i + 1,
 		}, nil
 	}
 

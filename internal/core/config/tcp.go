@@ -8,11 +8,13 @@ import (
 
 // TCPConfig defines configuration for TCP probing.
 type TCPConfig struct {
-	Workers      int        `toml:"workers" comment:"Concurrent TCP workers. Range: 1-5000. Higher = faster but more CPU/network."`
-	Port         int        `toml:"port" comment:"TCP port to probe. Range: 1-65535. Common: 80 (HTTP), 443 (HTTPS), 22 (SSH)."`
-	Timeout      DurationMS `toml:"timeout" comment:"Max wait for TCP handshake, in ms. Range: 100-30000. Lower = faster but may miss slow targets."`
-	Tries        uint16     `toml:"tries" comment:"Retry attempts per target. Range: 1-10. Only retries on timeout, not on connection refused."`
-	OutputPrefix string     `toml:"output_prefix" comment:"Filename prefix for result files."`
+	Workers        int        `toml:"workers" comment:"Concurrent TCP workers. Range: 1-5000. Higher = faster but more CPU/network."`
+	Port           int        `toml:"port" comment:"TCP port to probe. Range: 1-65535. Common: 80 (HTTP), 443 (HTTPS), 22 (SSH)."`
+	OutputPrefix   string     `toml:"output_prefix" comment:"Filename prefix for result files."`
+	Timeout        DurationMS `toml:"timeout" comment:"Max wait for TCP handshake, in ms. Range: 100-30000. Lower = faster but may miss slow targets."`
+	Tries          uint16     `toml:"tries" comment:"Retry attempts per target. Range: 1-10. Only retries on timeout, not on connection refused."`
+	DynamicPort    bool       `toml:"dynamic_port" comment:"Use the target port when available; otherwise fall back to the configured Port."`
+	ResolveDomains bool       `toml:"resolve_domains" comment:"Resolve domain targets to IP addresses before TCP scanning."`
 }
 
 // DefaultTCPConfig returns the default TCP settings for the detected
@@ -36,6 +38,7 @@ func DefaultTCPConfig(log *logger.Logger) TCPConfig {
 		cfg = tiers[Mid]
 	}
 
+	cfg.ResolveDomains = true
 	return cfg
 }
 

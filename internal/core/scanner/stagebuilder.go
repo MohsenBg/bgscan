@@ -43,10 +43,12 @@ func (s *scanner) BuildTCPStage(ctx context.Context, hooks ...engine.ScanHooks) 
 	cfg := s.config.TCP
 
 	prb := tcpprobe.NewTCPProbe(
-		fmt.Sprint(cfg.Port),
-		cfg.Timeout.Duration(),
-		cfg.Tries,
 		s.log.With("probe", "tcp"),
+		tcpprobe.WithPort(uint16(cfg.Port)),
+		tcpprobe.WithTimeout(cfg.Timeout.Duration()),
+		tcpprobe.WithTries(cfg.Tries),
+		tcpprobe.WithDynamicPort(cfg.DynamicPort),
+		tcpprobe.WithResolveDomains(cfg.ResolveDomains),
 	)
 
 	return s.buildStage(ctx, cfg.Workers, prb, cfg.OutputPrefix, tcpprobe.Schema, hooks...)
@@ -223,7 +225,6 @@ func (s *scanner) BuildDNSTTStage(
 	configName string,
 	hooks ...engine.ScanHooks,
 ) ([]StageConfig, error) {
-
 	tunCfg := s.config.DNS.DNSTunneling
 
 	dnsttCfg, err := s.dnsttService.LoadConfig(configName)

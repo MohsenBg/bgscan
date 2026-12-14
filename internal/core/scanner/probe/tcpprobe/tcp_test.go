@@ -5,13 +5,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/netutil"
-	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
@@ -69,44 +68,47 @@ func acceptLoop(t *testing.T, ln net.Listener, stop <-chan struct{}) {
 	}()
 }
 
-// TestNewTCPProbeValidPort checks new tcp probe valid port.
-func TestNewTCPProbeValidPort(t *testing.T) {
+// TestNewTCPProbeDefaultsAndOptions checks the constructor applies options.
+func TestNewTCPProbeDefaultsAndOptions(t *testing.T) {
 	t.Parallel()
 
-	p := NewTCPProbe("443", 2*time.Second, 3, nil)
+	p := NewTCPProbe(nil, WithPort(443), WithTimeout(2*time.Second), WithTries(3))
 
 	tcp, ok := p.(*TCPProbe)
 	if !ok {
-		t.Fatalf("NewTCPProbe(, nil) type = %T, want *TCPProbe", p)
+		t.Fatalf("NewTCPProbe() type = %T, want *TCPProbe", p)
 	}
 
-	if tcp.port != 443 {
-		t.Fatalf("port = %d, want %d", tcp.port, 443)
-	}
-	if tcp.timeout != 2*time.Second {
-		t.Fatalf("timeout = %v, want %v", tcp.timeout, 2*time.Second)
-	}
-	if tcp.tries != 3 {
-		t.Fatalf("tries = %d, want %d", tcp.tries, 3)
+	if tcp.defaultPort != 443 {
+		t.Fatalf("defaultPort = %d, want %d", tcp.defaultPort, 443)
 	}
 	if tcp.dialer.Timeout != 2*time.Second {
 		t.Fatalf("dialer.Timeout = %v, want %v", tcp.dialer.Timeout, 2*time.Second)
 	}
+	if tcp.tries != 3 {
+		t.Fatalf("tries = %d, want %d", tcp.tries, 3)
+	}
 }
 
-// TestNewTCPProbeInvalidPortFallsBackTo80 checks new tcp probe invalid port falls back to 80.
-func TestNewTCPProbeInvalidPortFallsBackTo80(t *testing.T) {
+// TestNewTCPProbeDefaults checks the built-in defaults and that WithPort(0)
+// keeps the default port.
+func TestNewTCPProbeDefaults(t *testing.T) {
 	t.Parallel()
 
-	p := NewTCPProbe("not-a-port", 1500*time.Millisecond, 2, nil)
-
-	tcp, ok := p.(*TCPProbe)
-	if !ok {
-		t.Fatalf("NewTCPProbe(, nil) type = %T, want *TCPProbe", p)
-	}
-
-	if tcp.port != 80 {
-		t.Fatalf("port = %d, want %d", tcp.port, 80)
+	for _, p := range []probe.Probe{NewTCPProbe(nil), NewTCPProbe(nil, WithPort(0))} {
+		tcp, ok := p.(*TCPProbe)
+		if !ok {
+			t.Fatalf("NewTCPProbe() type = %T, want *TCPProbe", p)
+		}
+		if tcp.defaultPort != 80 {
+			t.Fatalf("defaultPort = %d, want 80", tcp.defaultPort)
+		}
+		if tcp.tries != 1 {
+			t.Fatalf("tries = %d, want 1", tcp.tries)
+		}
+		if tcp.dialer.Timeout != 2*time.Second {
+			t.Fatalf("dialer.Timeout = %v, want %v", tcp.dialer.Timeout, 2*time.Second)
+		}
 	}
 }
 
@@ -155,16 +157,15 @@ func TestTCPProbeRunContextCanceled(t *testing.T) {
 	t.Parallel()
 
 	p := &TCPProbe{
-		port:    80,
-		timeout: time.Second,
-		tries:   3,
-		dialer:  net.Dialer{Timeout: time.Second},
+		defaultPort: 80,
+		tries:       3,
+		dialer:      net.Dialer{Timeout: time.Second},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Run(ctx, mustEntry(t, "127.0.0.1"))
+	_, err := p.Run(ctx, mustTarget(t, "127.0.0.1"))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v, want %v", err, context.Canceled)
 	}
@@ -182,13 +183,12 @@ func TestTCPProbeRunSuccess(t *testing.T) {
 	acceptLoop(t, ln, stop)
 
 	p := &TCPProbe{
-		port:    port,
-		timeout: 2 * time.Second,
-		tries:   3,
-		dialer:  net.Dialer{Timeout: 2 * time.Second},
+		defaultPort: port,
+		tries:       3,
+		dialer:      net.Dialer{Timeout: 2 * time.Second},
 	}
 
-	got, err := p.Run(context.Background(), mustEntry(t, "127.0.0.1"))
+	got, err := p.Run(context.Background(), mustTarget(t, "127.0.0.1"))
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -198,11 +198,11 @@ func TestTCPProbeRunSuccess(t *testing.T) {
 		t.Fatalf("Run() result type = %T, want %T", got, TCPResult{})
 	}
 
-	if res.Entry.IP.Addr() != mustParseAddr(t, "127.0.0.1") {
-		t.Fatalf("Entry.IP = %v, want %v", res.Entry.IP, mustParseAddr(t, "127.0.0.1"))
+	if res.Target.Addr() != mustParseAddr(t, "127.0.0.1") {
+		t.Fatalf("Target.Addr() = %v, want %v", res.Target.Addr(), mustParseAddr(t, "127.0.0.1"))
 	}
-	if res.Port != port {
-		t.Fatalf("Port = %d, want %d", res.Port, port)
+	if res.Target.Port() != port {
+		t.Fatalf("Port = %d, want %d", res.Target.Port(), port)
 	}
 	if res.Tries != 1 {
 		t.Fatalf("Tries = %d, want %d", res.Tries, 1)
@@ -220,14 +220,13 @@ func TestTCPProbeRunConnectionRefusedFailsFast(t *testing.T) {
 	port := getUnusedTCPPort(t)
 
 	p := &TCPProbe{
-		port:    port,
-		timeout: 2 * time.Second,
-		tries:   5,
-		dialer:  net.Dialer{Timeout: 2 * time.Second},
+		defaultPort: port,
+		tries:       5,
+		dialer:      net.Dialer{Timeout: 2 * time.Second},
 	}
 
 	start := time.Now()
-	_, err := p.Run(context.Background(), mustEntry(t, "127.0.0.1"))
+	_, err := p.Run(context.Background(), mustTarget(t, "127.0.0.1"))
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -243,16 +242,111 @@ func TestTCPProbeRunConnectionRefusedFailsFast(t *testing.T) {
 	}
 }
 
+// TestTCPProbeKinds checks the probe accepts both kinds unless resolve domains
+// is enabled, which restricts it to resolved addresses.
+func TestTCPProbeKinds(t *testing.T) {
+	t.Parallel()
+
+	if got, want := (&TCPProbe{}).Kinds(), probe.AcceptIP|probe.AcceptDomain; got != want {
+		t.Fatalf("Kinds() = %v, want %v", got, want)
+	}
+	if got, want := (&TCPProbe{resolveDomains: true}).Kinds(), probe.AcceptIP; got != want {
+		t.Fatalf("Kinds(resolveDomains) = %v, want %v", got, want)
+	}
+}
+
+// TestNewTCPProbeOptions checks the constructor applies its options.
+func TestNewTCPProbeOptions(t *testing.T) {
+	t.Parallel()
+
+	p := NewTCPProbe(nil, WithDynamicPort(true), WithResolveDomains(true))
+
+	tcp, ok := p.(*TCPProbe)
+	if !ok {
+		t.Fatalf("NewTCPProbe() type = %T, want *TCPProbe", p)
+	}
+	if !tcp.dynamicPort || !tcp.resolveDomains {
+		t.Fatalf("dynamicPort=%v resolveDomains=%v, want true/true", tcp.dynamicPort, tcp.resolveDomains)
+	}
+}
+
+// TestTCPProbeRunHonorsTargetPort checks a non-zero target port overrides the
+// probe's configured port when dynamic port is enabled.
+func TestTCPProbeRunHonorsTargetPort(t *testing.T) {
+	t.Parallel()
+
+	ln, targetPort := startTCPListener(t)
+	defer func() { _ = ln.Close() }()
+
+	stop := make(chan struct{})
+	defer close(stop)
+	acceptLoop(t, ln, stop)
+
+	p := &TCPProbe{
+		defaultPort: 1, // unreachable; the target port must be used instead
+		dynamicPort: true,
+		tries:       1,
+		dialer:      net.Dialer{Timeout: 2 * time.Second},
+	}
+
+	tgt := target.NewIPTarget(mustParseAddr(t, "127.0.0.1"), targetPort, "")
+	got, err := p.Run(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	if res := got.(TCPResult); res.Target.Port() != targetPort {
+		t.Fatalf("Port = %d, want %d", res.Target.Port(), targetPort)
+	}
+}
+
+// TestTCPProbeRunResolvedDomainRecordsAddr checks a resolved domain target
+// keeps its domain identity and records the address it was probed at.
+func TestTCPProbeRunResolvedDomainRecordsAddr(t *testing.T) {
+	t.Parallel()
+
+	ln, targetPort := startTCPListener(t)
+	defer func() { _ = ln.Close() }()
+
+	stop := make(chan struct{})
+	defer close(stop)
+	acceptLoop(t, ln, stop)
+
+	p := &TCPProbe{
+		defaultPort: 1,
+		dynamicPort: true,
+		tries:       1,
+		dialer:      net.Dialer{Timeout: 2 * time.Second},
+	}
+
+	addr := mustParseAddr(t, "127.0.0.1")
+	tgt := target.NewDomainTarget("example.com", targetPort, "").WithAddr(addr)
+
+	got, err := p.Run(context.Background(), tgt)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	res := got.(TCPResult)
+	if !res.Target.IsDomain() || res.Target.Domain() != "example.com" {
+		t.Fatalf("Target = %+v, want domain example.com", res.Target)
+	}
+	if res.Target.Addr() != addr {
+		t.Fatalf("Target.Addr() = %v, want %v", res.Target.Addr(), addr)
+	}
+	if res.ResolvedFrom != addr.String() {
+		t.Fatalf("ResolvedFrom = %q, want %q", res.ResolvedFrom, addr.String())
+	}
+	if res.Target.Port() != targetPort {
+		t.Fatalf("Target.Port() = %d, want %d", res.Target.Port(), targetPort)
+	}
+}
+
 // TestTCPProbeImplementsProbeInterface checks tcp probe implements probe interface.
 func TestTCPProbeImplementsProbeInterface(t *testing.T) {
 	t.Parallel()
 
-	var _ interface {
-		Schema() result.ResultSchema
-		Init(context.Context) error
-		Run(context.Context, target.Entry) (result.Result, error)
-		Close() error
-	} = (*TCPProbe)(nil)
+	var _ probe.Probe = (*TCPProbe)(nil)
 }
 
 // timeoutNetError implements net.Error to simulate a network timeout.
@@ -283,21 +377,5 @@ func TestIsTimeout(t *testing.T) {
 
 	if netutil.IsTimeout(errors.New("plain error")) {
 		t.Fatal("IsTimeout(plain error) = true, want false")
-	}
-}
-
-// TestNewTCPProbePortOverflowFallsBackTo80 checks new tcp probe port overflow falls back to 80.
-func TestNewTCPProbePortOverflowFallsBackTo80(t *testing.T) {
-	t.Parallel()
-
-	p := NewTCPProbe(strconv.Itoa(70000), time.Second, 1, nil)
-
-	tcp, ok := p.(*TCPProbe)
-	if !ok {
-		t.Fatalf("NewTCPProbe(, nil) type = %T, want *TCPProbe", p)
-	}
-
-	if tcp.port != 80 {
-		t.Fatalf("port = %d, want %d", tcp.port, 80)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
-	"github.com/MohsenBg/bgscan/internal/core/target"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 )
 
 const Name = "TCP"
@@ -15,42 +15,25 @@ const Name = "TCP"
 var Schema = result.ResultSchema{
 	Name:      Name,
 	Directory: "tcp",
-
-	Parser: parseTCPResult,
+	Parser:    parseTCPResult,
 }
 
 // TCPResult represents the outcome of a single TCP handshake probe.
 type TCPResult struct {
-	Entry        target.Entry // The row that produced this result.
-	Port         uint16       // 0 if the connection failed before a port could be established.
-	Latency      time.Duration
+	probe.BaseResult
+	// ResolvedFrom holds the address a domain target resolved to, empty for
+	// direct IP targets or unresolved domains.
 	ResolvedFrom string
 	Tries        int // Number of connection attempts made.
 }
 
-// Key returns the identity of the probed target with probe index prefix.
-func (r TCPResult) Key() string { return r.Entry.Key() }
-
-// KeyType implements result.Result, identifying this as an IP-based key.
-func (r TCPResult) KeyType() target.Kind {
-	return r.Entry.Kind
-}
-
-// Host returns the target's dialable host, for display.
-func (r TCPResult) Host() string { return r.Entry.Host() }
-
-// Equal reports whether r and other point at the same target.
-func (r TCPResult) Equal(rs result.Result) bool {
-	return r.Key() == rs.Key()
-}
-
 // ToRecord serializes the result into a string slice for tabular output.
-// The target comes first, in value,port,path,enable form; the measurements
-// follow. Port renders as "-" if 0, and tries defaults to 1 if 0.
+// The target comes first, in value,port,uri,enable form; the measurements
+// follow. ResolvedFrom renders as "-" when empty, and tries defaults to 1.
 func (r TCPResult) ToRecord() []string {
-	port := "-"
-	if r.Port != 0 {
-		port = strconv.FormatUint(uint64(r.Port), 10)
+	resolvedFrom := r.ResolvedFrom
+	if resolvedFrom == "" {
+		resolvedFrom = "-"
 	}
 
 	tries := 1
@@ -58,54 +41,27 @@ func (r TCPResult) ToRecord() []string {
 		tries = r.Tries
 	}
 
-	return append(r.Entry.EncodeCSV(),
+	return append(r.Target.EncodeCSV(),
 		result.FormatDuration(r.Latency),
-		port,
+		resolvedFrom,
 		strconv.Itoa(tries),
 	)
 }
 
-// Score rates lower latency higher; sub-millisecond values clamp to 1ms to
-// avoid dividing by zero.
-func (r TCPResult) Score() float64 {
-	ms := float64(r.Latency.Milliseconds())
-	if ms < 1 {
-		ms = 1
-	}
-	return 1000.0 / ms
-}
-
 func parseTCPResult(record []string) (result.Result, error) {
-	const entryFields = 4
-	const resultFields = 3
-
-	if len(record) < entryFields+resultFields {
-		return nil, fmt.Errorf(
-			"invalid TCP result record: expected at least %d fields, got %d",
-			entryFields+resultFields,
-			len(record),
-		)
-	}
-
-	entry, err := target.ParseRecord(record[:entryFields])
+	t, fields, err := probe.SplitResultRecord(record, Name, 3)
 	if err != nil {
 		return nil, err
 	}
-
-	fields := record[entryFields:]
 
 	latency, err := time.ParseDuration(fields[0])
 	if err != nil {
 		return nil, fmt.Errorf("parse latency: %w", err)
 	}
 
-	var port uint16
+	resolvedFrom := ""
 	if fields[1] != "-" && fields[1] != "" {
-		p, err := strconv.ParseUint(fields[1], 10, 16)
-		if err != nil {
-			return nil, fmt.Errorf("parse port: %w", err)
-		}
-		port = uint16(p)
+		resolvedFrom = fields[1]
 	}
 
 	tries, err := strconv.Atoi(fields[2])
@@ -113,16 +69,11 @@ func parseTCPResult(record []string) (result.Result, error) {
 		return nil, fmt.Errorf("parse tries: %w", err)
 	}
 
-	// ResolvedFrom is optional: older records end after tries.
-	resolvedFrom := ""
-	if len(fields) > 3 {
-		resolvedFrom = fields[3]
-	}
-
 	return TCPResult{
-		Entry:        entry,
-		Port:         port,
-		Latency:      max(time.Millisecond, latency.Round(time.Millisecond)),
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: max(time.Millisecond, latency.Round(time.Millisecond)),
+		},
 		ResolvedFrom: resolvedFrom,
 		Tries:        max(1, tries),
 	}, nil

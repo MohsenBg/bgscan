@@ -87,12 +87,12 @@ func (s Settings) scheme() string {
 	return "http"
 }
 
-// resolvePort picks the port to probe for an entry. With dynamic
-// ports enabled, a nonzero entry port wins. Otherwise the configured
+// resolvePort picks the port to probe for a target. With dynamic
+// ports enabled, a nonzero target port wins. Otherwise the configured
 // default port is used.
-func (s Settings) resolvePort(e target.Entry) uint16 {
-	if s.DynamicPort && e.Port != 0 {
-		return e.Port
+func (s Settings) resolvePort(t target.Target) uint16 {
+	if s.DynamicPort && t.Port() != 0 {
+		return t.Port()
 	}
 	return s.DefaultPort
 }

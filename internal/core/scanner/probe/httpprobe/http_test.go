@@ -23,9 +23,9 @@ type staticMode struct {
 	err error
 }
 
-func (m staticMode) Input() target.Kind { return target.KindHost }
+func (m staticMode) Kinds() probe.Kindset { return probe.AcceptIP | probe.AcceptDomain }
 
-func (m staticMode) Build(target.Entry) (Request, error) {
+func (m staticMode) Build(target.Target) (Request, error) {
 	return m.req, m.err
 }
 
@@ -61,6 +61,11 @@ func newTestProbe(ts *httptest.Server, req Request, acceptedCodes []int) *HTTPPr
 // mustParseAddr parses an IP address string, panicking if invalid.
 func mustParseAddr(s string) netip.Addr {
 	return netip.MustParseAddr(s)
+}
+
+// entryOf wraps an address in the single-address probe target.
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // TestNewHTTPProbe_ReturnsProbe covers new HTTP probe returns probe.
@@ -159,8 +164,8 @@ func TestRun_Success_200(t *testing.T) {
 	}
 
 	hr := res.(HTTPResult)
-	if hr.Entry.IP.Addr() != ip {
-		t.Errorf("IP = %v, want %v", hr.Entry.IP.Addr(), ip)
+	if hr.Target.Addr() != ip {
+		t.Errorf("IP = %v, want %v", hr.Target.Addr(), ip)
 	}
 	if hr.StatusCode != 200 {
 		t.Errorf("StatusCode = %d, want 200", hr.StatusCode)

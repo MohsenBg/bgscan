@@ -7,16 +7,31 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
-// entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+// mustAddr parses an IP address string, failing the test if invalid.
+func mustAddr(t *testing.T, s string) netip.Addr {
+	t.Helper()
+
+	ip, err := netip.ParseAddr(s)
+	if err != nil {
+		t.Fatalf("ParseAddr(%q): %v", s, err)
+	}
+	return ip
+}
+
+// mustTarget wraps an address in the single-address probe target.
+func mustTarget(t *testing.T, s string) target.Target {
+	t.Helper()
+	return target.NewIPTarget(mustAddr(t, s), 0, "")
 }
 
 // TestHTTPResult_Key covers HTTP result key.
 func TestHTTPResult_Key(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name string
 		ip   string
@@ -29,7 +44,9 @@ func TestHTTPResult_Key(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := HTTPResult{Entry: entryOf(netip.MustParseAddr(tt.ip))}
+			t.Parallel()
+
+			r := HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, tt.ip)}}
 			if got := r.Key(); got != tt.want {
 				t.Errorf("Key() = %q, want %q", got, tt.want)
 			}
@@ -39,14 +56,17 @@ func TestHTTPResult_Key(t *testing.T) {
 
 // TestHTTPResult_KeyType covers HTTP result key type.
 func TestHTTPResult_KeyType(t *testing.T) {
-	r := HTTPResult{}
-	if got := r.KeyType(); got != target.KindIP {
+	t.Parallel()
+
+	if got := (HTTPResult{}).KeyType(); got != target.KindIP {
 		t.Errorf("KeyType() = %v, want KeyIP", got)
 	}
 }
 
 // TestHTTPResult_Equal covers HTTP result equal.
 func TestHTTPResult_Equal(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name  string
 		r     HTTPResult
@@ -55,32 +75,34 @@ func TestHTTPResult_Equal(t *testing.T) {
 	}{
 		{
 			name:  "same IP",
-			r:     HTTPResult{Entry: entryOf(netip.MustParseAddr("10.0.0.1"))},
-			other: HTTPResult{Entry: entryOf(netip.MustParseAddr("10.0.0.1")), StatusCode: 200},
+			r:     HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "10.0.0.1")}},
+			other: HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "10.0.0.1")}, StatusCode: 200},
 			want:  true,
 		},
 		{
 			name:  "different IP",
-			r:     HTTPResult{Entry: entryOf(netip.MustParseAddr("10.0.0.1"))},
-			other: HTTPResult{Entry: entryOf(netip.MustParseAddr("10.0.0.2"))},
+			r:     HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "10.0.0.1")}},
+			other: HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "10.0.0.2")}},
 			want:  false,
 		},
 		{
 			name:  "same IPv6",
-			r:     HTTPResult{Entry: entryOf(netip.MustParseAddr("::1"))},
-			other: HTTPResult{Entry: entryOf(netip.MustParseAddr("::1"))},
+			r:     HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "::1")}},
+			other: HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "::1")}},
 			want:  true,
 		},
 		{
 			name:  "different IPv6",
-			r:     HTTPResult{Entry: entryOf(netip.MustParseAddr("::1"))},
-			other: HTTPResult{Entry: entryOf(netip.MustParseAddr("::2"))},
+			r:     HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "::1")}},
+			other: HTTPResult{BaseResult: probe.BaseResult{Target: mustTarget(t, "::2")}},
 			want:  false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			if got := tt.r.Equal(tt.other); got != tt.want {
 				t.Errorf("Equal() = %v, want %v", got, tt.want)
 			}
@@ -90,21 +112,23 @@ func TestHTTPResult_Equal(t *testing.T) {
 
 // TestHTTPResult_ToRecord_Full covers HTTP result to record full.
 func TestHTTPResult_ToRecord_Full(t *testing.T) {
+	t.Parallel()
+
 	r := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("93.184.216.34")),
-		Latency:     150 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+			Target:  mustTarget(t, "93.184.216.34"),
+			Latency: 150 * time.Millisecond,
+		},
 		StatusCode:  200,
 		HTTPVersion: "HTTP/2.0",
 		UseTLS:      true,
 	}
 
 	rec := r.ToRecord()
-
 	want := []string{"93.184.216.34/32", "0", "", "1", "150.00ms", "200", "HTTP/2.0", "true"}
 	if len(rec) != len(want) {
 		t.Fatalf("len = %d, want %d", len(rec), len(want))
 	}
-
 	for i, w := range want {
 		if rec[i] != w {
 			t.Errorf("record[%d] = %q, want %q", i, rec[i], w)
@@ -114,16 +138,19 @@ func TestHTTPResult_ToRecord_Full(t *testing.T) {
 
 // TestHTTPResult_ToRecord_NoTLS covers HTTP result to record no TLS.
 func TestHTTPResult_ToRecord_NoTLS(t *testing.T) {
+	t.Parallel()
+
 	r := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("10.0.0.1")),
-		Latency:     25 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+			Target:  mustTarget(t, "10.0.0.1"),
+			Latency: 25 * time.Millisecond,
+		},
 		StatusCode:  301,
 		HTTPVersion: "HTTP/1.1",
 		UseTLS:      false,
 	}
 
 	rec := r.ToRecord()
-
 	if rec[5] != "301" {
 		t.Errorf("status = %q, want %q", rec[5], "301")
 	}
@@ -135,16 +162,19 @@ func TestHTTPResult_ToRecord_NoTLS(t *testing.T) {
 // TestHTTPResult_ToRecord_ZeroStatusCode verifies that when StatusCode is 0,
 // status and TLS fields are rendered as "-" regardless of the UseTLS value.
 func TestHTTPResult_ToRecord_ZeroStatusCode(t *testing.T) {
+	t.Parallel()
+
 	r := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("1.2.3.4")),
-		Latency:     10 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+			Target:  mustTarget(t, "1.2.3.4"),
+			Latency: 10 * time.Millisecond,
+		},
 		StatusCode:  0,
 		HTTPVersion: "HTTP/1.1",
 		UseTLS:      true,
 	}
 
 	rec := r.ToRecord()
-
 	if rec[5] != "-" {
 		t.Errorf("status = %q, want %q for zero StatusCode", rec[5], "-")
 	}
@@ -155,18 +185,20 @@ func TestHTTPResult_ToRecord_ZeroStatusCode(t *testing.T) {
 
 // TestHTTPResult_ToRecord_VariousStatusCodes covers HTTP result to record various status codes.
 func TestHTTPResult_ToRecord_VariousStatusCodes(t *testing.T) {
-	codes := []int{100, 204, 301, 403, 404, 500, 503}
-	for _, code := range codes {
+	t.Parallel()
+
+	for _, code := range []int{100, 204, 301, 403, 404, 500, 503} {
 		r := HTTPResult{
-			Entry:       entryOf(netip.MustParseAddr("1.2.3.4")),
-			Latency:     time.Millisecond,
+			BaseResult: probe.BaseResult{
+				Target:  mustTarget(t, "1.2.3.4"),
+				Latency: time.Millisecond,
+			},
 			StatusCode:  code,
 			HTTPVersion: "HTTP/1.1",
 			UseTLS:      true,
 		}
 		rec := r.ToRecord()
-		want := strconv.Itoa(code)
-		if rec[5] != want {
+		if want := strconv.Itoa(code); rec[5] != want {
 			t.Errorf("StatusCode %d: record[5] = %q, want %q", code, rec[5], want)
 		}
 	}
@@ -174,6 +206,8 @@ func TestHTTPResult_ToRecord_VariousStatusCodes(t *testing.T) {
 
 // TestHTTPResult_Score covers HTTP result score.
 func TestHTTPResult_Score(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name    string
 		latency time.Duration
@@ -189,38 +223,29 @@ func TestHTTPResult_Score(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := HTTPResult{Latency: tt.latency}
-			got := r.Score()
-			if diff := got - tt.want; diff > 0.001 || diff < -0.001 {
+			t.Parallel()
+
+			r := HTTPResult{BaseResult: probe.BaseResult{Latency: tt.latency}}
+			if got := r.Score(); got != tt.want {
 				t.Errorf("Score() = %f, want %f", got, tt.want)
 			}
 		})
 	}
 }
 
-// TestHTTPResult_Score_SubMillisecond_Clamped covers HTTP result score sub millisecond clamped.
-func TestHTTPResult_Score_SubMillisecond_Clamped(t *testing.T) {
-	r := HTTPResult{Latency: 500 * time.Microsecond}
-	got := r.Score()
-	if got != 1000.0 {
-		t.Errorf("Score() = %f, want 1000.0 (clamped)", got)
+// TestHTTPResult_Score_Clamped covers the sub-millisecond floor and ordering.
+func TestHTTPResult_Score_Clamped(t *testing.T) {
+	t.Parallel()
+
+	for _, latency := range []time.Duration{500 * time.Microsecond, 0} {
+		r := HTTPResult{BaseResult: probe.BaseResult{Latency: latency}}
+		if got := r.Score(); got != 1000.0 {
+			t.Errorf("Score(%v) = %f, want 1000.0 (clamped)", latency, got)
+		}
 	}
-}
 
-// TestHTTPResult_Score_ZeroLatency_Clamped covers HTTP result score zero latency clamped.
-func TestHTTPResult_Score_ZeroLatency_Clamped(t *testing.T) {
-	r := HTTPResult{Latency: 0}
-	got := r.Score()
-	if got != 1000.0 {
-		t.Errorf("Score() = %f, want 1000.0 (clamped)", got)
-	}
-}
-
-// TestHTTPResult_Score_Ordering covers HTTP result score ordering.
-func TestHTTPResult_Score_Ordering(t *testing.T) {
-	fast := HTTPResult{Latency: 10 * time.Millisecond}
-	slow := HTTPResult{Latency: 500 * time.Millisecond}
-
+	fast := HTTPResult{BaseResult: probe.BaseResult{Latency: 10 * time.Millisecond}}
+	slow := HTTPResult{BaseResult: probe.BaseResult{Latency: 500 * time.Millisecond}}
 	if fast.Score() <= slow.Score() {
 		t.Errorf("fast (%f) should score higher than slow (%f)", fast.Score(), slow.Score())
 	}
@@ -228,6 +253,8 @@ func TestHTTPResult_Score_Ordering(t *testing.T) {
 
 // TestParseHTTPResult_FullRecord covers parse HTTP result full record.
 func TestParseHTTPResult_FullRecord(t *testing.T) {
+	t.Parallel()
+
 	record := []string{"93.184.216.34", "0", "", "1", "150.00ms", "200", "HTTP/2.0", "true"}
 
 	res, err := parseHTTPResult(record)
@@ -236,9 +263,8 @@ func TestParseHTTPResult_FullRecord(t *testing.T) {
 	}
 
 	hr := res.(HTTPResult)
-
-	if hr.Entry.IP.Addr() != netip.MustParseAddr("93.184.216.34") {
-		t.Errorf("IP = %v, want 93.184.216.34", hr.Entry.IP.Addr())
+	if hr.Target.Addr() != netip.MustParseAddr("93.184.216.34") {
+		t.Errorf("Target.Addr() = %v, want 93.184.216.34", hr.Target.Addr())
 	}
 	if hr.Latency != 150*time.Millisecond {
 		t.Errorf("Latency = %v, want 150ms", hr.Latency)
@@ -254,252 +280,211 @@ func TestParseHTTPResult_FullRecord(t *testing.T) {
 	}
 }
 
-// TestParseHTTPResult_LegacyShortRecordRejected verifies that records written
-// before the entry columns were added are no longer accepted.
-func TestParseHTTPResult_LegacyShortRecordRejected(t *testing.T) {
-	record := []string{"10.0.0.1", "42ms"}
+// TestParseHTTPResult_RejectsShortAndMalformedRecords covers bad shapes.
+func TestParseHTTPResult_RejectsShortAndMalformedRecords(t *testing.T) {
+	t.Parallel()
 
-	if _, err := parseHTTPResult(record); err == nil {
-		t.Fatal("expected error for legacy two-field record")
+	tests := []struct {
+		name   string
+		record []string
+	}{
+		{"legacy short", []string{"10.0.0.1", "42ms"}},
+		{"missing status/target cols", []string{"1.2.3.4", "10ms", "200", "HTTP/1.1", "true"}},
+		{"too few fields", []string{"1.2.3.4"}},
+		{"empty", nil},
+		{"invalid ip", []string{"not-an-ip", "0", "", "1", "42ms", "200", "HTTP/1.1", "true"}},
+		{"invalid latency", []string{"1.2.3.4", "0", "", "1", "garbage", "200", "HTTP/1.1", "true"}},
+		{"invalid status", []string{"1.2.3.4", "0", "", "1", "10ms", "not-a-number", "HTTP/1.1", "true"}},
+		{"invalid tls", []string{"1.2.3.4", "0", "", "1", "10ms", "200", "HTTP/1.1", "maybe"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got, err := parseHTTPResult(tt.record); err == nil {
+				t.Fatalf("expected error, got %#v", got)
+			}
+		})
 	}
 }
 
-// TestParseHTTPResult_FiveFieldsRejected covers parse HTTP result five fields rejected.
-func TestParseHTTPResult_FiveFieldsRejected(t *testing.T) {
-	record := []string{"1.2.3.4", "10ms", "200", "HTTP/1.1", "true"}
+// TestParseHTTPResult_Values covers parsed status, TLS, rounding, the 1ms
+// floor, and IPv6 targets.
+func TestParseHTTPResult_Values(t *testing.T) {
+	t.Parallel()
 
-	if _, err := parseHTTPResult(record); err == nil {
-		t.Fatal("expected error for five-field record")
+	tests := []struct {
+		name     string
+		record   []string
+		wantAddr netip.Addr
+		wantLat  time.Duration
+		wantCode int
+		wantTLS  bool
+		wantVer  string
+	}{
+		{
+			name:     "no tls",
+			record:   []string{"172.16.0.1", "0", "", "1", "30ms", "404", "HTTP/1.1", "false"},
+			wantAddr: netip.MustParseAddr("172.16.0.1"),
+			wantLat:  30 * time.Millisecond,
+			wantCode: 404,
+			wantVer:  "HTTP/1.1",
+		},
+		{
+			name:     "latency rounded",
+			record:   []string{"1.2.3.4", "0", "", "1", "42.6ms", "200", "HTTP/1.1", "true"},
+			wantAddr: netip.MustParseAddr("1.2.3.4"),
+			wantLat:  43 * time.Millisecond,
+			wantCode: 200,
+			wantTLS:  true,
+			wantVer:  "HTTP/1.1",
+		},
+		{
+			name:     "latency clamped",
+			record:   []string{"1.2.3.4", "0", "", "1", "0s", "200", "HTTP/1.1", "true"},
+			wantAddr: netip.MustParseAddr("1.2.3.4"),
+			wantLat:  time.Millisecond,
+			wantCode: 200,
+			wantTLS:  true,
+			wantVer:  "HTTP/1.1",
+		},
+		{
+			name:     "ipv6",
+			record:   []string{"2001:db8::42", "0", "", "1", "55ms", "200", "HTTP/2.0", "true"},
+			wantAddr: netip.MustParseAddr("2001:db8::42"),
+			wantLat:  55 * time.Millisecond,
+			wantCode: 200,
+			wantTLS:  true,
+			wantVer:  "HTTP/2.0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := parseHTTPResult(tt.record)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			hr := res.(HTTPResult)
+			if hr.Target.Addr() != tt.wantAddr {
+				t.Errorf("Addr() = %v, want %v", hr.Target.Addr(), tt.wantAddr)
+			}
+			if hr.Latency != tt.wantLat {
+				t.Errorf("Latency = %v, want %v", hr.Latency, tt.wantLat)
+			}
+			if hr.StatusCode != tt.wantCode {
+				t.Errorf("StatusCode = %d, want %d", hr.StatusCode, tt.wantCode)
+			}
+			if hr.UseTLS != tt.wantTLS {
+				t.Errorf("UseTLS = %v, want %v", hr.UseTLS, tt.wantTLS)
+			}
+			if hr.HTTPVersion != tt.wantVer {
+				t.Errorf("HTTPVersion = %q, want %q", hr.HTTPVersion, tt.wantVer)
+			}
+		})
 	}
 }
 
-// TestParseHTTPResult_NoTLS covers parse HTTP result no TLS.
-func TestParseHTTPResult_NoTLS(t *testing.T) {
-	record := []string{"172.16.0.1", "0", "", "1", "30ms", "404", "HTTP/1.1", "false"}
+// TestHTTPResult_RoundTrip covers serialization symmetry, including failed
+// requests ("-" status parses back to zero).
+func TestHTTPResult_RoundTrip(t *testing.T) {
+	t.Parallel()
 
-	res, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	tests := []struct {
+		name     string
+		original HTTPResult
+	}{
+		{
+			name: "full",
+			original: HTTPResult{
+				BaseResult: probe.BaseResult{
+					Target:  mustTarget(t, "104.16.132.229"),
+					Latency: 87 * time.Millisecond,
+				},
+				StatusCode:  200,
+				HTTPVersion: "HTTP/2.0",
+				UseTLS:      true,
+			},
+		},
+		{
+			name: "zero status",
+			original: HTTPResult{
+				BaseResult: probe.BaseResult{
+					Target:  mustTarget(t, "8.8.8.8"),
+					Latency: 12 * time.Millisecond,
+				},
+				StatusCode:  0,
+				HTTPVersion: "HTTP/1.1",
+				UseTLS:      false,
+			},
+		},
+		{
+			name: "ipv6",
+			original: HTTPResult{
+				BaseResult: probe.BaseResult{
+					Target:  mustTarget(t, "::1"),
+					Latency: 3 * time.Millisecond,
+				},
+				StatusCode:  204,
+				HTTPVersion: "HTTP/1.1",
+				UseTLS:      false,
+			},
+		},
 	}
 
-	hr := res.(HTTPResult)
-	if hr.StatusCode != 404 {
-		t.Errorf("StatusCode = %d, want 404", hr.StatusCode)
-	}
-	if hr.UseTLS {
-		t.Error("UseTLS = true, want false")
-	}
-	if hr.HTTPVersion != "HTTP/1.1" {
-		t.Errorf("HTTPVersion = %q, want %q", hr.HTTPVersion, "HTTP/1.1")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			parsed, err := parseHTTPResult(tt.original.ToRecord())
+			if err != nil {
+				t.Fatalf("round-trip parse failed: %v", err)
+			}
+
+			got := parsed.(HTTPResult)
+			if got.Target.Key() != tt.original.Target.Key() {
+				t.Errorf("Target = %q, want %q", got.Target.Key(), tt.original.Target.Key())
+			}
+			if got.Latency != tt.original.Latency {
+				t.Errorf("Latency = %v, want %v", got.Latency, tt.original.Latency)
+			}
+			if got.StatusCode != tt.original.StatusCode {
+				t.Errorf("StatusCode = %d, want %d", got.StatusCode, tt.original.StatusCode)
+			}
+			if got.HTTPVersion != tt.original.HTTPVersion {
+				t.Errorf("HTTPVersion = %q, want %q", got.HTTPVersion, tt.original.HTTPVersion)
+			}
+			if got.UseTLS != tt.original.UseTLS {
+				t.Errorf("UseTLS = %v, want %v", got.UseTLS, tt.original.UseTLS)
+			}
+		})
 	}
 }
 
-// TestParseHTTPResult_LatencyRounded covers parse HTTP result latency rounded.
-func TestParseHTTPResult_LatencyRounded(t *testing.T) {
-	record := []string{"1.2.3.4", "0", "", "1", "42.6ms", "200", "HTTP/1.1", "true"}
+// TestSchema covers schema fields and parser.
+func TestSchema(t *testing.T) {
+	t.Parallel()
 
-	res, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	hr := res.(HTTPResult)
-	if hr.Latency != 43*time.Millisecond {
-		t.Errorf("Latency = %v, want 43ms (rounded)", hr.Latency)
-	}
-}
-
-// TestParseHTTPResult_LatencyClampedToMinimum covers parse HTTP result latency clamped to minimum.
-func TestParseHTTPResult_LatencyClampedToMinimum(t *testing.T) {
-	record := []string{"1.2.3.4", "0", "", "1", "0s", "200", "HTTP/1.1", "true"}
-
-	res, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	hr := res.(HTTPResult)
-	if hr.Latency != time.Millisecond {
-		t.Errorf("Latency = %v, want 1ms (clamped)", hr.Latency)
-	}
-}
-
-// TestParseHTTPResult_TooFewFields covers parse HTTP result too few fields.
-func TestParseHTTPResult_TooFewFields(t *testing.T) {
-	_, err := parseHTTPResult([]string{"1.2.3.4"})
-	if err == nil {
-		t.Fatal("expected error for 1 field")
-	}
-}
-
-// TestParseHTTPResult_EmptyRecord covers parse HTTP result empty record.
-func TestParseHTTPResult_EmptyRecord(t *testing.T) {
-	_, err := parseHTTPResult(nil)
-	if err == nil {
-		t.Fatal("expected error for nil record")
-	}
-}
-
-// TestParseHTTPResult_InvalidIP covers parse HTTP result invalid IP.
-func TestParseHTTPResult_InvalidIP(t *testing.T) {
-	_, err := parseHTTPResult([]string{"not-an-ip", "0", "", "1", "42ms", "200", "HTTP/1.1", "true"})
-	if err == nil {
-		t.Fatal("expected error for invalid IP")
-	}
-}
-
-// TestParseHTTPResult_InvalidLatency covers parse HTTP result invalid latency.
-func TestParseHTTPResult_InvalidLatency(t *testing.T) {
-	_, err := parseHTTPResult([]string{"1.2.3.4", "0", "", "1", "garbage", "200", "HTTP/1.1", "true"})
-	if err == nil {
-		t.Fatal("expected error for invalid latency")
-	}
-}
-
-// TestParseHTTPResult_InvalidStatusCode covers parse HTTP result invalid status code.
-func TestParseHTTPResult_InvalidStatusCode(t *testing.T) {
-	record := []string{"1.2.3.4", "0", "", "1", "10ms", "not-a-number", "HTTP/1.1", "true"}
-	_, err := parseHTTPResult(record)
-	if err == nil {
-		t.Fatal("expected error for invalid status code")
-	}
-}
-
-// TestParseHTTPResult_InvalidTLS covers parse HTTP result invalid TLS.
-func TestParseHTTPResult_InvalidTLS(t *testing.T) {
-	record := []string{"1.2.3.4", "0", "", "1", "10ms", "200", "HTTP/1.1", "maybe"}
-	_, err := parseHTTPResult(record)
-	if err == nil {
-		t.Fatal("expected error for invalid TLS bool")
-	}
-}
-
-// TestParseHTTPResult_IPv6 covers parse HTTP result I pv6.
-func TestParseHTTPResult_IPv6(t *testing.T) {
-	record := []string{"2001:db8::42", "0", "", "1", "55ms", "200", "HTTP/2.0", "true"}
-
-	res, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	hr := res.(HTTPResult)
-	if hr.Entry.IP.Addr() != netip.MustParseAddr("2001:db8::42") {
-		t.Errorf("IP = %v, want 2001:db8::42", hr.Entry.IP.Addr())
-	}
-}
-
-// TestHTTPResult_RoundTrip_Full ensures that serializing and parsing a result
-// yields the original values, validating the symmetry of ToRecord and parseHTTPResult.
-func TestHTTPResult_RoundTrip_Full(t *testing.T) {
-	original := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("104.16.132.229")),
-		Latency:     87 * time.Millisecond,
-		StatusCode:  200,
-		HTTPVersion: "HTTP/2.0",
-		UseTLS:      true,
-	}
-
-	record := original.ToRecord()
-	parsed, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("round-trip parse failed: %v", err)
-	}
-
-	got := parsed.(HTTPResult)
-
-	if got.Entry.IP.Addr() != original.Entry.IP.Addr() {
-		t.Errorf("IP = %v, want %v", got.Entry.IP.Addr(), original.Entry.IP.Addr())
-	}
-	if got.Latency != original.Latency {
-		t.Errorf("Latency = %v, want %v", got.Latency, original.Latency)
-	}
-	if got.StatusCode != original.StatusCode {
-		t.Errorf("StatusCode = %d, want %d", got.StatusCode, original.StatusCode)
-	}
-	if got.HTTPVersion != original.HTTPVersion {
-		t.Errorf("HTTPVersion = %q, want %q", got.HTTPVersion, original.HTTPVersion)
-	}
-	if got.UseTLS != original.UseTLS {
-		t.Errorf("UseTLS = %v, want %v", got.UseTLS, original.UseTLS)
-	}
-}
-
-// TestHTTPResult_RoundTrip_ZeroStatus verifies that failed requests survive a
-// serialization round trip: "-" is parsed back as a zero status.
-func TestHTTPResult_RoundTrip_ZeroStatus(t *testing.T) {
-	original := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("8.8.8.8")),
-		Latency:     12 * time.Millisecond,
-		StatusCode:  0,
-		HTTPVersion: "HTTP/1.1",
-		UseTLS:      false,
-	}
-
-	record := original.ToRecord()
-
-	parsed, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("round-trip parse failed: %v", err)
-	}
-
-	got := parsed.(HTTPResult)
-	if got.StatusCode != 0 {
-		t.Errorf("StatusCode = %d, want 0", got.StatusCode)
-	}
-	if got.UseTLS {
-		t.Error("UseTLS = true, want false")
-	}
-}
-
-// TestHTTPResult_RoundTrip_IPv6 covers HTTP result round trip I pv6.
-func TestHTTPResult_RoundTrip_IPv6(t *testing.T) {
-	original := HTTPResult{
-		Entry:       entryOf(netip.MustParseAddr("::1")),
-		Latency:     3 * time.Millisecond,
-		StatusCode:  204,
-		HTTPVersion: "HTTP/1.1",
-		UseTLS:      false,
-	}
-
-	record := original.ToRecord()
-	parsed, err := parseHTTPResult(record)
-	if err != nil {
-		t.Fatalf("round-trip parse failed: %v", err)
-	}
-
-	got := parsed.(HTTPResult)
-	if got.Entry.IP.Addr() != original.Entry.IP.Addr() {
-		t.Errorf("IP = %v, want %v", got.Entry.IP.Addr(), original.Entry.IP.Addr())
-	}
-}
-
-// TestSchema_Fields covers schema fields.
-func TestSchema_Fields(t *testing.T) {
 	if Schema.Name != "HTTP" {
 		t.Errorf("Name = %q, want %q", Schema.Name, "HTTP")
 	}
 	if Schema.Directory != "http" {
 		t.Errorf("Directory = %q, want %q", Schema.Directory, "http")
 	}
-}
-
-// TestSchema_ParserNotNil covers schema parser not nil.
-func TestSchema_ParserNotNil(t *testing.T) {
 	if Schema.Parser == nil {
 		t.Fatal("Schema.Parser is nil")
 	}
-}
 
-// TestSchema_ParserWorks covers schema parser works.
-func TestSchema_ParserWorks(t *testing.T) {
 	res, err := Schema.Parser([]string{"1.1.1.1", "0", "", "1", "20ms", "200", "HTTP/1.1", "true"})
 	if err != nil {
 		t.Fatalf("Schema.Parser error: %v", err)
 	}
 	hr := res.(HTTPResult)
-	if hr.Entry.IP.Addr() != netip.MustParseAddr("1.1.1.1") {
-		t.Errorf("IP = %v, want 1.1.1.1", hr.Entry.IP.Addr())
+	if hr.Target.Addr() != netip.MustParseAddr("1.1.1.1") {
+		t.Errorf("Addr() = %v, want 1.1.1.1", hr.Target.Addr())
 	}
 	if hr.StatusCode != 200 {
 		t.Errorf("StatusCode = %d, want 200", hr.StatusCode)

@@ -61,8 +61,8 @@ func NewHTTPProbe(s Settings, mode Mode, acceptedCodes []int, log *logger.Logger
 	return p
 }
 
-// Input returns the target kind the configured mode accepts.
-func (p *HTTPProbe) Input() target.Kind { return p.mode.Input() }
+// Kinds returns the target kinds the configured mode accepts.
+func (p *HTTPProbe) Kinds() probe.Kindset { return p.mode.Kinds() }
 
 // Init does nothing. Each Run call builds its own client.
 func (p *HTTPProbe) Init(context.Context) error { return nil }
@@ -73,16 +73,16 @@ func (p *HTTPProbe) Close() error { return nil }
 // Schema returns the result schema shared by the HTTP probes.
 func (p *HTTPProbe) Schema() result.ResultSchema { return Schema }
 
-// Run executes an HTTP HEAD request for the entry. It returns an
+// Run executes an HTTP HEAD request for the target. It returns an
 // HTTPResult on success. It returns probe.ErrBadResponse when the
 // response status code is not accepted, and a normalized probe error
 // when the request itself fails.
-func (p *HTTPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (p *HTTPProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	r, err := p.mode.Build(entry)
+	r, err := p.mode.Build(t)
 	if err != nil {
 		return nil, err
 	}
@@ -115,15 +115,15 @@ func (p *HTTPProbe) Run(ctx context.Context, entry target.Entry) (result.Result,
 		return nil, fmt.Errorf("%w: status %d not accepted", probe.ErrBadResponse, resp.StatusCode)
 	}
 
-	// Record the port that was really probed, not the list's value.
-	entry.Port = r.Port
-
+	// Record the port that was really probed, not the target's value.
 	return HTTPResult{
-		Entry:       entry,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(r.Port),
+			Latency: latency,
+		},
 		StatusCode:  resp.StatusCode,
 		HTTPVersion: resp.Proto,
 		UseTLS:      p.settings.UseTLS,
-		Latency:     latency,
 	}, nil
 }
 

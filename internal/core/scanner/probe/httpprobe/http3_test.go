@@ -181,8 +181,8 @@ func TestHTTP3Run_Success_200(t *testing.T) {
 	}
 
 	hr := res.(HTTPResult)
-	if hr.Entry.IP.Addr() != ip {
-		t.Errorf("IP = %v, want %v", hr.Entry.IP.Addr(), ip)
+	if hr.Target.Addr() != ip {
+		t.Errorf("IP = %v, want %v", hr.Target.Addr(), ip)
 	}
 	if hr.StatusCode != 200 {
 		t.Errorf("StatusCode = %d, want 200", hr.StatusCode)

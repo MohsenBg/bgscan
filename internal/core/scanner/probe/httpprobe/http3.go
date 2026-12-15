@@ -72,8 +72,8 @@ func (p *HTTP3Probe) transportFor(sni string) roundTripCloser {
 	return t
 }
 
-// Input returns the target kind the configured mode accepts.
-func (p *HTTP3Probe) Input() target.Kind { return p.mode.Input() }
+// Kinds returns the target kinds the configured mode accepts.
+func (p *HTTP3Probe) Kinds() probe.Kindset { return p.mode.Kinds() }
 
 // Init does nothing. Transports are created on first use in Run.
 func (p *HTTP3Probe) Init(context.Context) error { return nil }
@@ -101,17 +101,17 @@ func (p *HTTP3Probe) Close() error {
 // Schema returns the result schema shared by the HTTP probes.
 func (p *HTTP3Probe) Schema() result.ResultSchema { return Schema }
 
-// Run executes an HTTP/3 HEAD request for the entry. If the request
+// Run executes an HTTP/3 HEAD request for the target. If the request
 // has a DialIP, the QUIC connection is forced to it while the
 // original host is kept in the Host header for virtual hosting. It
 // returns probe.ErrBadResponse when the response status code is not
 // accepted.
-func (p *HTTP3Probe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (p *HTTP3Probe) Run(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	r, err := p.mode.Build(entry)
+	r, err := p.mode.Build(t)
 	if err != nil {
 		return nil, err
 	}
@@ -158,14 +158,14 @@ func (p *HTTP3Probe) Run(ctx context.Context, entry target.Entry) (result.Result
 		return nil, fmt.Errorf("%w: status %d not accepted", probe.ErrBadResponse, resp.StatusCode)
 	}
 
-	// Record the port that was really probed, not the list's value.
-	entry.Port = r.Port
-
+	// Record the port that was really probed, not the target's value.
 	return HTTPResult{
-		Entry:       entry,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(r.Port),
+			Latency: latency,
+		},
 		StatusCode:  resp.StatusCode,
 		HTTPVersion: "HTTP/3.0",
 		UseTLS:      true,
-		Latency:     latency,
 	}, nil
 }

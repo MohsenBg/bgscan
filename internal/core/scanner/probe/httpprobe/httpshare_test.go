@@ -2,6 +2,7 @@ package httpprobe
 
 import (
 	"crypto/tls"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -441,35 +442,37 @@ func TestNewSettings_InvalidTLSVersions(t *testing.T) {
 
 // TestSettings_ResolvePort covers settings resolve port.
 func TestSettings_ResolvePort(t *testing.T) {
+	addr := netip.MustParseAddr("1.2.3.4")
+
 	tests := []struct {
 		name     string
 		settings Settings
-		entry    target.Entry
+		tgt      target.Target
 		want     uint16
 	}{
 		{
-			name:     "fixed port ignores entry port",
+			name:     "fixed port ignores target port",
 			settings: Settings{DefaultPort: 443},
-			entry:    target.Entry{Port: 8443},
+			tgt:      target.NewIPTarget(addr, 8443, ""),
 			want:     443,
 		},
 		{
-			name:     "dynamic port uses entry port",
+			name:     "dynamic port uses target port",
 			settings: Settings{DefaultPort: 443, DynamicPort: true},
-			entry:    target.Entry{Port: 8443},
+			tgt:      target.NewIPTarget(addr, 8443, ""),
 			want:     8443,
 		},
 		{
 			name:     "dynamic port falls back to default",
 			settings: Settings{DefaultPort: 443, DynamicPort: true},
-			entry:    target.Entry{},
+			tgt:      target.NewIPTarget(addr, 0, ""),
 			want:     443,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.settings.resolvePort(tt.entry); got != tt.want {
+			if got := tt.settings.resolvePort(tt.tgt); got != tt.want {
 				t.Errorf("resolvePort() = %d, want %d", got, tt.want)
 			}
 		})

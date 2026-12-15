@@ -16,7 +16,7 @@ import (
 )
 
 // Request is everything that can differ from one target to the next.
-// Mode.Build creates one per entry; Settings never changes during a scan.
+// Mode.Build creates one per target; Settings never changes during a scan.
 type Request struct {
 	URL    string     // full URL to request
 	Host   string     // Host header; empty means "use the URL host"
@@ -26,13 +26,13 @@ type Request struct {
 }
 
 // Mode is the only place where "host mode" and "direct mode" differ: how a
-// list entry turns into a Request.
+// target turns into a Request.
 type Mode interface {
-	// Input is the kind of entry this mode accepts.
-	Input() target.Kind
+	// Kinds reports which target kinds this mode accepts.
+	Kinds() probe.Kindset
 
-	// Build turns an entry into a Request, or rejects the entry.
-	Build(e target.Entry) (Request, error)
+	// Build turns a target into a Request, or rejects it.
+	Build(t target.Target) (Request, error)
 }
 
 // NewMode picks the mode once, at construction time.
@@ -70,7 +70,7 @@ func parseURL(cfg config.HTTPConfig, s Settings) (*url.URL, error) {
 	return u, nil
 }
 
-// HostMode probes one fixed host through many IPs (CDN scan). The entry only
+// HostMode probes one fixed host through many IPs (CDN scan). The target only
 // supplies the address to dial.
 type HostMode struct {
 	settings Settings
@@ -104,18 +104,19 @@ func NewHostMode(cfg config.HTTPConfig, s Settings) (*HostMode, error) {
 	}, nil
 }
 
-// Input returns target.KindIP. Host mode only takes addresses.
-func (m *HostMode) Input() target.Kind { return target.KindIP }
+// Kinds returns AcceptIP. Host mode only takes address-bearing targets; a
+// resolved domain is accepted because it carries its address.
+func (m *HostMode) Kinds() probe.Kindset { return probe.AcceptIP }
 
-// Build returns a Request that dials the entry address while asking
-// for the fixed host. It rejects domain entries with
+// Build returns a Request that dials the target address while asking
+// for the fixed host. Unresolved domains are rejected with
 // probe.ErrDomainTarget.
-func (m *HostMode) Build(e target.Entry) (Request, error) {
-	if e.Kind != target.KindIP {
-		return Request{}, fmt.Errorf("%w: %s", probe.ErrDomainTarget, e.Value())
+func (m *HostMode) Build(t target.Target) (Request, error) {
+	if !t.Addr().IsValid() {
+		return Request{}, fmt.Errorf("%w: %s", probe.ErrDomainTarget, t.Domain())
 	}
 
-	port := m.settings.resolvePort(e)
+	port := m.settings.resolvePort(t)
 
 	u := m.base
 	u.Host = net.JoinHostPort(m.host, strconv.Itoa(int(port)))
@@ -124,12 +125,12 @@ func (m *HostMode) Build(e target.Entry) (Request, error) {
 		URL:    u.String(),
 		Host:   m.host,
 		SNI:    m.sni,
-		DialIP: e.IP.Addr(),
+		DialIP: t.Addr(),
 		Port:   port,
 	}, nil
 }
 
-// DirectMode probes each entry as it is: an IP is dialed directly, a domain
+// DirectMode probes each target as it is: an IP is dialed directly, a domain
 // is resolved by the normal dialer.
 type DirectMode struct {
 	settings Settings
@@ -138,40 +139,32 @@ type DirectMode struct {
 
 // NewDirectMode builds a DirectMode. Only the path comes from config.
 func NewDirectMode(cfg config.HTTPConfig, s Settings) *DirectMode {
-	// The request path comes from each target entry, not from config.
+	// The request path comes from each target, not from config.
 	return &DirectMode{
 		settings: s,
 		sni:      cfg.ServerName,
 	}
 }
 
-// Input returns target.KindHost. Direct mode takes an IP or a domain.
-func (m *DirectMode) Input() target.Kind { return target.KindHost }
+// Kinds returns AcceptIP | AcceptDomain. Direct mode takes an IP or a domain.
+func (m *DirectMode) Kinds() probe.Kindset { return probe.AcceptIP | probe.AcceptDomain }
 
-// Build returns a Request for the entry as written. An IP entry is
-// pinned as the dial address. A domain entry has no dial address, so
-// the normal dialer resolves it.
-func (m *DirectMode) Build(e target.Entry) (Request, error) {
-	var (
-		host   string
-		dialIP netip.Addr
-	)
+// Build returns a Request for the target as written. An IP target or a
+// resolved domain is pinned as the dial address; an unresolved domain has
+// none, so the normal dialer resolves it.
+func (m *DirectMode) Build(t target.Target) (Request, error) {
+	host := t.HostName()
 
-	switch e.Kind {
-	case target.KindIP:
-		dialIP = e.IP.Addr()
-		host = dialIP.String()
-	case target.KindDomain:
-		host = e.Domain
-	default:
-		return Request{}, fmt.Errorf("unsupported target kind %s", e.Kind)
+	var dialIP netip.Addr
+	if t.Addr().IsValid() {
+		dialIP = t.Addr()
 	}
 
-	port := m.settings.resolvePort(e)
+	port := m.settings.resolvePort(t)
 	u := url.URL{
 		Scheme: m.settings.scheme(),
 		Host:   net.JoinHostPort(host, strconv.Itoa(int(port))),
-		Path:   e.Path,
+		Path:   t.URI(),
 	}
 
 	// Host and SNI stay empty: both are derived from the URL host.

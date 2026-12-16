@@ -18,6 +18,7 @@ type XrayConfig struct {
 	PreScanType          string           `toml:"pre_scan_type" comment:"Pre-scan test before Xray: tcp, icmp, http, or none (skip pre-scan)."`
 	MaxConcurrentDials   int              `toml:"max_concurrent_dials" comment:"Max concurrent outbound dials process-wide. 0 = unlimited. Range: 0-10000."`
 	DialMaxAttempts      int              `toml:"dial_max_attempts" comment:"Dial attempts per outbound dispatch. Range: 1-10."`
+	DynamicPort          bool             `toml:"dynamic_port" comment:"Use the target's port when available; otherwise fall back to the outbound template's port."`
 }
 
 // DefaultXrayConfig returns the default Xray settings for the detected
@@ -50,6 +51,7 @@ func xrayBase() XrayConfig {
 		ConnectivityTestType: Both,
 		OutputPrefix:         "xray_",
 		PreScanType:          "tcp",
+		DynamicPort:          false,
 	}
 }
 

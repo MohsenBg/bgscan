@@ -51,11 +51,12 @@ type XrayProbe struct {
 	uploadBytes     int64
 	minDownload     speedtest.BitsPerSec
 	minUpload       speedtest.BitsPerSec
+	dynamicPort     bool
 }
 
-// Input returns the target kind the probe accepts.
-func (p *XrayProbe) Input() target.Kind {
-	return target.KindHost
+// Kinds returns AcceptIP | AcceptDomain: Xray accepts addresses and domains.
+func (p *XrayProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP | probe.AcceptDomain
 }
 
 // Option configures an XrayProbe.
@@ -131,6 +132,7 @@ func NewXrayProbe(
 		uploadBytes:     int64(uploadBytes),
 		minDownload:     speedtest.BitsPerSec(cfg.DownloadSpeed) * speedtest.Kbps,
 		minUpload:       speedtest.BitsPerSec(cfg.UploadSpeed) * speedtest.Kbps,
+		dynamicPort:     cfg.DynamicPort,
 	}
 
 	for _, opt := range opts {
@@ -183,17 +185,12 @@ func (p *XrayProbe) Init(ctx context.Context) error {
 	return nil
 }
 
-// Run starts a temporary Xray instance for the entry's host and performs
-// the configured connectivity, download, and upload checks. IP entries
-// use their address and other entries use their domain name as the
-// host passed to the Xray config.
-func (p *XrayProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	host := ""
-	if entry.Kind == target.KindIP {
-		host = entry.IP.Addr().String()
-	} else {
-		host = entry.Domain
-	}
+// Run starts a temporary Xray instance for the target's host and performs
+// the configured connectivity, download, and upload checks. When DynamicPort
+// is enabled, a non-zero target port overrides the outbound template's remote
+// port; a zero port keeps the template's port.
+func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	host := t.HostName()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -208,7 +205,12 @@ func (p *XrayProbe) Run(ctx context.Context, entry target.Entry) (result.Result,
 	}
 	defer p.pm.Release(port)
 
-	cfg, err := p.xray.GenerateConfig(p.outbound, host, port, 0)
+	var cfgPort uint16 = 0
+	if p.dynamicPort {
+		cfgPort = t.Port()
+	}
+
+	cfg, err := p.xray.GenerateConfig(p.outbound, host, port, cfgPort)
 	if err != nil {
 		return nil, probe.NormalizeErr(fmt.Errorf("generate Xray config: %w", err))
 	}
@@ -244,8 +246,10 @@ func (p *XrayProbe) Run(ctx context.Context, entry target.Entry) (result.Result,
 	}
 
 	result := XrayResult{
-		Entry:   entry,
-		Latency: latency.RTT,
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: latency.RTT,
+		},
 	}
 
 	switch p.testMode {

@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/config"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/speedtest"
+	"github.com/MohsenBg/bgscan/internal/core/target"
 	"github.com/MohsenBg/bgscan/internal/core/xray"
 )
 
@@ -50,6 +52,9 @@ type fakeXrayService struct {
 	startErr    error
 
 	instance *fakeInstance
+
+	lastAddr       string
+	lastRemotePort uint16
 }
 
 func (s *fakeXrayService) GetOutboundTemplateByName(string) (*xray.OutboundFile, error) {
@@ -60,7 +65,9 @@ func (s *fakeXrayService) GetOutboundTemplateByName(string) (*xray.OutboundFile,
 	return &xray.OutboundFile{}, nil
 }
 
-func (s *fakeXrayService) GenerateConfig(string, string, uint16, uint16) (*xray.Config, error) {
+func (s *fakeXrayService) GenerateConfig(_ string, addr string, _, remotePort uint16) (*xray.Config, error) {
+	s.lastAddr = addr
+	s.lastRemotePort = remotePort
 	if s.generateErr != nil {
 		return nil, s.generateErr
 	}
@@ -187,6 +194,7 @@ func TestNewXrayProbeAppliesOptionsAndCalculatesTransferSizes(t *testing.T) {
 	cfg.DownloadSpeed = 8000
 	cfg.UploadSpeed = 4000
 	cfg.ConnectivityTestType = config.Both
+	cfg.DynamicPort = true
 
 	pm := &fakePortManager{}
 	service := &fakeXrayService{}
@@ -215,6 +223,10 @@ func TestNewXrayProbeAppliesOptionsAndCalculatesTransferSizes(t *testing.T) {
 
 	if p.uploadBytes != 5_000_000 {
 		t.Fatalf("upload bytes = %d, want 5000000", p.uploadBytes)
+	}
+
+	if !p.dynamicPort {
+		t.Fatal("dynamicPort = false, want true from config")
 	}
 }
 
@@ -326,7 +338,7 @@ func TestRunConnectivityOnly(t *testing.T) {
 		t.Fatalf("result type = %T, want XrayResult", result)
 	}
 
-	if got.Entry.IP.Addr() != testIP() || got.Latency != 25*time.Millisecond {
+	if got.Target.Addr() != testIP() || got.Latency != 25*time.Millisecond {
 		t.Fatalf("unexpected result: %#v", got)
 	}
 
@@ -371,6 +383,69 @@ func TestRunReturnsSpeedTestError(t *testing.T) {
 
 	if !errors.Is(err, speed.downloadErr) {
 		t.Fatalf("error = %v, want wrapped download error", err)
+	}
+}
+
+// TestXrayProbeKinds checks Xray accepts addresses and domains.
+func TestXrayProbeKinds(t *testing.T) {
+	t.Parallel()
+
+	var _ probe.Probe = (*XrayProbe)(nil)
+
+	if got, want := (&XrayProbe{}).Kinds(), probe.AcceptIP|probe.AcceptDomain; got != want {
+		t.Fatalf("Kinds() = %v, want %v", got, want)
+	}
+}
+
+// TestRunPassesHostAndTargetPort checks that with DynamicPort enabled a
+// non-zero target port overrides the template's remote port.
+func TestRunPassesHostAndTargetPort(t *testing.T) {
+	p, _, service, _ := newTestProbe(config.ConnectivityOnly)
+	p.dynamicPort = true
+
+	tgt := target.NewIPTarget(testIP(), 8443, "")
+	if _, err := p.Run(context.Background(), tgt); err != nil {
+		t.Fatal(err)
+	}
+
+	if service.lastAddr != testIP().String() {
+		t.Fatalf("GenerateConfig addr = %q, want %q", service.lastAddr, testIP().String())
+	}
+	if service.lastRemotePort != 8443 {
+		t.Fatalf("GenerateConfig remotePort = %d, want 8443", service.lastRemotePort)
+	}
+}
+
+// TestRunDynamicPortDisabledKeepsTemplatePort checks that without DynamicPort
+// the target port is ignored and the template's port (0 override) is kept.
+func TestRunDynamicPortDisabledKeepsTemplatePort(t *testing.T) {
+	p, _, service, _ := newTestProbe(config.ConnectivityOnly)
+
+	tgt := target.NewIPTarget(testIP(), 8443, "")
+	if _, err := p.Run(context.Background(), tgt); err != nil {
+		t.Fatal(err)
+	}
+
+	if service.lastRemotePort != 0 {
+		t.Fatalf("GenerateConfig remotePort = %d, want 0", service.lastRemotePort)
+	}
+}
+
+// TestRunDomainTarget checks a domain target passes its name as the host and
+// leaves the template port alone when the target has no port.
+func TestRunDomainTarget(t *testing.T) {
+	p, _, service, _ := newTestProbe(config.ConnectivityOnly)
+
+	tgt := target.NewDomainTarget("example.com", 0, "")
+	if _, err := p.Run(context.Background(), tgt); err != nil {
+		t.Fatal(err)
+	}
+
+	if service.lastAddr != "example.com" {
+		t.Fatalf("GenerateConfig addr = %q, want example.com", service.lastAddr)
+	}
+	if service.lastRemotePort != 0 {
+		t.Fatalf("GenerateConfig remotePort = %d, want 0", service.lastRemotePort)
 	}
 }
 

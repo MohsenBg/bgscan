@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/speedtest"
-	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
 const Name = "Xray"
@@ -21,34 +21,21 @@ var Schema = result.ResultSchema{
 // XrayResult holds the outcome of a single Xray probe.
 // Download and Upload are zero when the corresponding test mode is disabled.
 type XrayResult struct {
-	Entry    target.Entry // The row that produced this result.
-	Latency  time.Duration
+	probe.BaseResult
 	Download speedtest.BitsPerSec
 	Upload   speedtest.BitsPerSec
 }
 
-// Key returns the identity of the probed target with probe index prefix.
-func (r XrayResult) Key() string { return r.Entry.Key() }
-
-// KeyType returns the kind of the probed target.
-func (r XrayResult) KeyType() target.Kind { return r.Entry.Kind }
-
-// Equal reports whether r and other point at the same target.
-func (r XrayResult) Equal(rs result.Result) bool { return r.Key() == rs.Key() }
-
 // ToRecord serializes the result into a string slice for tabular output.
-// The target comes first, in value,port,path,enable form; the measurements
+// The target comes first, in value,port,uri,enable form; the measurements
 // follow.
 func (r XrayResult) ToRecord() []string {
-	return append(r.Entry.EncodeCSV(),
+	return append(r.Target.EncodeCSV(),
 		result.FormatDuration(r.Latency),
 		r.Download.String(),
 		r.Upload.String(),
 	)
 }
-
-// Host returns the target's dialable host, for display.
-func (r XrayResult) Host() string { return r.Entry.Host() }
 
 // Score calculates a weighted performance metric where lower latency and
 // higher throughput yield a higher score.
@@ -72,28 +59,12 @@ func (r XrayResult) Score() float64 {
 // It enforces a minimum latency of 1ms and silently defaults download/upload
 // speeds to zero if parsing fails.
 func parseXrayResult(record []string) (result.Result, error) {
-	// Record layout: the target's CSV fields first (value, port, path,
-	// enable, must match len(target.Entry.EncodeCSV())), then the
-	// result's own fields (latency, download, upload).
-	const entryFields = 4
-	const resultFields = 3
-
-	if len(record) < entryFields+resultFields {
-		return nil, fmt.Errorf(
-			"invalid Xray result record: expected at least %d fields, got %d",
-			entryFields+resultFields,
-			len(record),
-		)
-	}
-
-	entry, err := target.ParseRecord(record[:entryFields])
+	t, fields, err := probe.SplitResultRecord(record, Name, 3)
 	if err != nil {
-		return nil, fmt.Errorf("parse target: %w", err)
+		return nil, err
 	}
 
-	latencyRaw, downloadRaw, uploadRaw := record[entryFields], record[entryFields+1], record[entryFields+2]
-
-	latency, err := time.ParseDuration(latencyRaw)
+	latency, err := time.ParseDuration(fields[0])
 	if err != nil {
 		return nil, fmt.Errorf("parse latency: %w", err)
 	}
@@ -101,12 +72,14 @@ func parseXrayResult(record []string) (result.Result, error) {
 	// Speeds are optional (zero when the test mode is disabled), so a
 	// value that fails to parse defaults to zero instead of failing
 	// the whole record.
-	download, _ := speedtest.ParseBitsPerSec(downloadRaw)
-	upload, _ := speedtest.ParseBitsPerSec(uploadRaw)
+	download, _ := speedtest.ParseBitsPerSec(fields[1])
+	upload, _ := speedtest.ParseBitsPerSec(fields[2])
 
 	return XrayResult{
-		Entry:    entry,
-		Latency:  max(time.Millisecond, latency.Round(time.Millisecond)),
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: max(time.Millisecond, latency.Round(time.Millisecond)),
+		},
 		Download: download,
 		Upload:   upload,
 	}, nil

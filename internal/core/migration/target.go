@@ -178,31 +178,31 @@ func isTargetV2Record(rec []string) bool {
 // parseTargetV1 reads the old IP-only layout: value or value,enable.
 // It is deliberately strict about column count so a canonical row cannot be
 // mistaken for V1 by confusing the port with the enable flag.
-func parseTargetV1(rec []string) (target.Entry, error) {
+func parseTargetV1(rec []string) (target.Row, error) {
 	if len(rec) < 1 || len(rec) > 2 {
-		return target.Entry{}, fmt.Errorf("expected 1 or 2 fields, got %d", len(rec))
+		return target.Row{}, fmt.Errorf("expected 1 or 2 fields, got %d", len(rec))
 	}
 
 	ip, ok := netutil.ParseIPOrCIDR(rec[0])
 	if !ok {
-		return target.Entry{}, fmt.Errorf("invalid IP or CIDR: %q", rec[0])
+		return target.Row{}, fmt.Errorf("invalid IP or CIDR: %q", rec[0])
 	}
 
-	enable := 1
+	enable := true
 	if len(rec) == 2 {
 		value, err := strconv.Atoi(strings.TrimSpace(rec[1]))
 		if err != nil || (value != 0 && value != 1) {
-			return target.Entry{}, fmt.Errorf("invalid enable value %q", rec[1])
+			return target.Row{}, fmt.Errorf("invalid enable value %q", rec[1])
 		}
-		enable = value
+		enable = value > 0
 	}
-	return target.New(ip, enable), nil
+	return target.NewIPRow(ip, enable), nil
 }
 
 // parseTargetV2 requires the canonical four columns.
-func parseTargetV2(rec []string) (target.Entry, error) {
+func parseTargetV2(rec []string) (target.Row, error) {
 	if len(rec) != 4 {
-		return target.Entry{}, fmt.Errorf("expected 4 fields, got %d", len(rec))
+		return target.Row{}, fmt.Errorf("expected 4 fields, got %d", len(rec))
 	}
 	return target.ParseRecord(rec)
 }
@@ -224,7 +224,7 @@ func upgradeTargetV1(path string) (bool, error) {
 	defer func() { _ = fileutil.RemoveFile(tmpPath) }()
 
 	var valid int
-	err = target.WriteCSV(tmpPath, func(write func(target.Entry) error) error {
+	err = target.WriteCSV(tmpPath, func(write func(target.Row) error) error {
 		return fileutil.StreamCSVWithOffset(path, target.DefaultCSVConfig, func(rec []string, _ int64) error {
 			if len(rec) < 1 || len(rec) > 2 {
 				return nil

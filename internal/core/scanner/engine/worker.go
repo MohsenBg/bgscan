@@ -52,7 +52,7 @@ func (s *errStats) snapshot() ErrorStats {
 	}
 }
 
-func (e *stageExecutor) logIPError(entry target.Entry, err error) {
+func (e *stageExecutor) logIPError(entry target.Target, err error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrResultLimitReached) {
 		return
 	}
@@ -64,7 +64,7 @@ func (e *stageExecutor) logIPError(entry target.Entry, err error) {
 	e.log.Error("%s: %v", entry.Value(), err)
 }
 
-type entryProcessor func(target.Entry) error
+type entryProcessor func(target.Target) error
 
 func (e *stageExecutor) workerCount() int {
 	return getWorkerCount(e.stage.Workers)
@@ -73,7 +73,7 @@ func (e *stageExecutor) workerCount() int {
 func (e *stageExecutor) runPool(
 	ctx context.Context,
 	cancel context.CancelCauseFunc,
-	input <-chan target.Entry,
+	input <-chan target.Target,
 	process entryProcessor,
 ) error {
 	var wg sync.WaitGroup
@@ -111,7 +111,7 @@ func (e *stageExecutor) runPool(
 	return nil
 }
 
-func (e *stageExecutor) runWorker(ctx context.Context, input <-chan target.Entry, process entryProcessor) error {
+func (e *stageExecutor) runWorker(ctx context.Context, input <-chan target.Target, process entryProcessor) error {
 	for {
 		if e.pause != nil && !e.pause.Wait(ctx) {
 			return nil

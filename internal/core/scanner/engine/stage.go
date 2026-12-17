@@ -132,7 +132,7 @@ func (e *stageExecutor) close() error {
 	return closeErr
 }
 
-func (e *stageExecutor) processIP(ctx context.Context, entry target.Entry) error {
+func (e *stageExecutor) processIP(ctx context.Context, entry target.Target) error {
 	if e.resultLimitReached() {
 		return ErrResultLimitReached
 	}

@@ -491,7 +491,7 @@ func TestWorkerPool_ConcurrencyRespected(t *testing.T) {
 	)
 
 	prb := &mockProbe{}
-	prb.onRun = func(_ target.Entry) {
+	prb.onRun = func(_ target.Target) {
 		mu.Lock()
 		concurrent++
 		if concurrent > peakConc {

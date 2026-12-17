@@ -254,8 +254,8 @@ func (p *pipeline) countInput(input string) uint64 {
 }
 
 // createStageChannels creates buffered channels between pipeline stages.
-func (p *pipeline) createStageChannels() []chan target.Entry {
-	channels := make([]chan target.Entry, len(p.cfg.Stages))
+func (p *pipeline) createStageChannels() []chan target.Target {
+	channels := make([]chan target.Target, len(p.cfg.Stages))
 
 	for i := range channels {
 		size := p.cfg.MaxBuffer
@@ -265,14 +265,14 @@ func (p *pipeline) createStageChannels() []chan target.Entry {
 		if i+1 < len(p.cfg.Stages) {
 			size = max(size, getWorkerCount(p.cfg.Stages[i+1].Workers))
 		}
-		channels[i] = make(chan target.Entry, size)
+		channels[i] = make(chan target.Target, size)
 	}
 
 	return channels
 }
 
 // getInputChannel returns the input channel for a stage (nil for the first).
-func getInputChannel(stageIdx int, channels []chan target.Entry) chan target.Entry {
+func getInputChannel(stageIdx int, channels []chan target.Target) chan target.Target {
 	if stageIdx == 0 {
 		return nil
 	}
@@ -280,14 +280,14 @@ func getInputChannel(stageIdx int, channels []chan target.Entry) chan target.Ent
 }
 
 // getOutputChannel returns the output channel for a stage (nil for the last).
-func getOutputChannel(stageIdx, total int, channels []chan target.Entry) chan target.Entry {
+func getOutputChannel(stageIdx, total int, channels []chan target.Target) chan target.Target {
 	if stageIdx >= total-1 {
 		return nil
 	}
 	return channels[stageIdx]
 }
 
-func closeOutputChannel(ch chan target.Entry) {
+func closeOutputChannel(ch chan target.Target) {
 	if ch != nil {
 		close(ch)
 	}
@@ -311,13 +311,13 @@ func (p *pipeline) batchSize() int {
 }
 
 // streamBatches streams targets from the input file in fixed-size batches.
-func (p *pipeline) streamBatches(input string, batchSize int) <-chan []target.Entry {
-	out := make(chan []target.Entry, 2)
+func (p *pipeline) streamBatches(input string, batchSize int) <-chan []target.Target {
+	out := make(chan []target.Target, 2)
 
 	go func() {
 		defer close(out)
 
-		entries := make(chan target.Entry, batchSize*2)
+		entries := make(chan target.Target, batchSize*2)
 		done := make(chan error, 1)
 
 		go func() {
@@ -325,7 +325,7 @@ func (p *pipeline) streamBatches(input string, batchSize int) <-chan []target.En
 			done <- target.StreamActive(p.cfg.Log, p.ctx, input, p.cfg.MaxIPsToTest, p.cfg.Shuffled, entries)
 		}()
 
-		batch := make([]target.Entry, 0, batchSize)
+		batch := make([]target.Target, 0, batchSize)
 
 		for entry := range entries {
 			batch = append(batch, entry)
@@ -333,7 +333,7 @@ func (p *pipeline) streamBatches(input string, batchSize int) <-chan []target.En
 			if len(batch) == batchSize {
 				select {
 				case out <- batch:
-					batch = make([]target.Entry, 0, batchSize)
+					batch = make([]target.Target, 0, batchSize)
 				case <-p.ctx.Done():
 					return
 				}
@@ -356,7 +356,7 @@ func (p *pipeline) streamBatches(input string, batchSize int) <-chan []target.En
 }
 
 // processBatch runs a single batch through all stages.
-func (p *pipeline) processBatch(batch []target.Entry, execs []*stageExecutor) error {
+func (p *pipeline) processBatch(batch []target.Target, execs []*stageExecutor) error {
 	current := batch
 
 	for i, exec := range execs {
@@ -380,8 +380,8 @@ func (p *pipeline) processBatch(batch []target.Entry, execs []*stageExecutor) er
 
 // runStageBatch processes one batch through a single stage's worker pool and
 // returns the targets that passed.
-func (p *pipeline) runStageBatch(batch []target.Entry, exec *stageExecutor) ([]target.Entry, error) {
-	input := make(chan target.Entry, exec.workerCount()*2)
+func (p *pipeline) runStageBatch(batch []target.Target, exec *stageExecutor) ([]target.Target, error) {
+	input := make(chan target.Target, exec.workerCount()*2)
 	go func() {
 		defer close(input)
 		for _, entry := range batch {
@@ -395,10 +395,10 @@ func (p *pipeline) runStageBatch(batch []target.Entry, exec *stageExecutor) ([]t
 
 	var (
 		mu  sync.Mutex
-		out = make([]target.Entry, 0, len(batch))
+		out = make([]target.Target, 0, len(batch))
 	)
 
-	err := exec.runPool(p.ctx, p.cancel, input, func(entry target.Entry) error {
+	err := exec.runPool(p.ctx, p.cancel, input, func(entry target.Target) error {
 		if err := exec.processIP(p.ctx, entry); err != nil {
 			return err // no classifier here
 		}
@@ -416,8 +416,8 @@ func (p *pipeline) runStageBatch(batch []target.Entry, exec *stageExecutor) ([]t
 
 // streamStageFromFile runs a single stage reading targets from a file. If out
 // is non-nil, passing targets are forwarded to the next stage.
-func (p *pipeline) streamStageFromFile(input string, exec, next *stageExecutor, out chan target.Entry) error {
-	in := make(chan target.Entry, exec.workerCount()*2)
+func (p *pipeline) streamStageFromFile(input string, exec, next *stageExecutor, out chan target.Target) error {
+	in := make(chan target.Target, exec.workerCount()*2)
 	done := make(chan error, 1)
 
 	go func() {
@@ -441,8 +441,8 @@ func (p *pipeline) streamStageFromFile(input string, exec, next *stageExecutor, 
 }
 
 // streamStage runs a single stage over an input channel of targets.
-func (p *pipeline) streamStage(exec, next *stageExecutor, in, out chan target.Entry) error {
-	return exec.runPool(p.ctx, p.cancel, in, func(entry target.Entry) error {
+func (p *pipeline) streamStage(exec, next *stageExecutor, in <-chan target.Target, out chan target.Target) error {
+	return exec.runPool(p.ctx, p.cancel, in, func(entry target.Target) error {
 		if err := exec.processIP(p.ctx, entry); err != nil {
 			return p.stageErr(err)
 		}
@@ -452,7 +452,7 @@ func (p *pipeline) streamStage(exec, next *stageExecutor, in, out chan target.En
 }
 
 // forward passes a target to the next stage, counting it toward its total.
-func forward(ctx context.Context, out chan target.Entry, next *stageExecutor, entry target.Entry) {
+func forward(ctx context.Context, out chan target.Target, next *stageExecutor, entry target.Target) {
 	if out == nil {
 		return
 	}

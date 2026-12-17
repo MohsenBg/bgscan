@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
@@ -54,7 +55,7 @@ type mockProbe struct {
 	closeErr error
 	runErr   error
 	runDelay time.Duration
-	onRun    func(entry target.Entry)
+	onRun    func(entry target.Target)
 
 	initCalled  atomic.Int32
 	closeCalled atomic.Int32
@@ -64,8 +65,8 @@ type mockProbe struct {
 func (p *mockProbe) Init(_ context.Context) error { p.initCalled.Add(1); return p.initErr }
 func (p *mockProbe) Close() error                 { p.closeCalled.Add(1); return p.closeErr }
 func (p *mockProbe) Schema() result.ResultSchema  { return mockResultSchema() }
-func (p *mockProbe) Input() target.Kind           { return target.KindIP }
-func (p *mockProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (p *mockProbe) Kinds() probe.Kindset         { return probe.AcceptIP }
+func (p *mockProbe) Run(ctx context.Context, entry target.Target) (result.Result, error) {
 	p.runCalled.Add(1)
 	if p.runDelay > 0 {
 		select {
@@ -92,9 +93,9 @@ type filteringProbe struct {
 func (p *filteringProbe) Init(_ context.Context) error { p.initCalled.Add(1); return nil }
 func (p *filteringProbe) Close() error                 { p.closeCalled.Add(1); return nil }
 func (p *filteringProbe) Schema() result.ResultSchema  { return mockResultSchema() }
-func (p *filteringProbe) Input() target.Kind           { return target.KindIP }
-func (p *filteringProbe) Run(_ context.Context, entry target.Entry) (result.Result, error) {
-	ip := entry.IP.Addr().String()
+func (p *filteringProbe) Kinds() probe.Kindset         { return probe.AcceptIP }
+func (p *filteringProbe) Run(_ context.Context, entry target.Target) (result.Result, error) {
+	ip := entry.Addr().String()
 	if p.failIPs[ip] {
 		return nil, errors.New("filtered")
 	}

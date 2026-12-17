@@ -51,6 +51,7 @@ type ChainConfig struct {
 	MaxSuccessfulIPs  uint64
 	Log               *logger.Logger
 	IgnoreWriterError bool
+	Resolver          Resolver // nil uses the system resolver
 }
 
 // StageConfig defines the execution parameters for a single scan stage.

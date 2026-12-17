@@ -27,9 +27,13 @@ func RunScanWithChain(ctx context.Context, input string, cfg ChainConfig) error 
 	defer stop(nil)
 
 	p := &pipeline{
-		ctx:    ctx,
-		cfg:    cfg,
-		cancel: stop,
+		ctx:      ctx,
+		cfg:      cfg,
+		cancel:   stop,
+		resolver: cfg.Resolver,
+	}
+	if p.resolver == nil {
+		p.resolver = systemResolver{}
 	}
 
 	var err error
@@ -59,9 +63,10 @@ func RunScanWithChain(ctx context.Context, input string, cfg ChainConfig) error 
 // pipeline carries the shared state of a single chain run so stage helpers
 // don't need long parameter lists.
 type pipeline struct {
-	ctx    context.Context
-	cfg    ChainConfig
-	cancel context.CancelCauseFunc
+	ctx      context.Context
+	cfg      ChainConfig
+	cancel   context.CancelCauseFunc
+	resolver Resolver
 }
 
 // stageErr converts executor errors into pipeline control flow. Reaching the
@@ -385,10 +390,12 @@ func (p *pipeline) runStageBatch(batch []target.Target, exec *stageExecutor) ([]
 	go func() {
 		defer close(input)
 		for _, entry := range batch {
-			select {
-			case input <- entry:
-			case <-p.ctx.Done():
-				return
+			for _, prepared := range p.prepareTargets(p.ctx, exec, entry) {
+				select {
+				case input <- prepared:
+				case <-p.ctx.Done():
+					return
+				}
 			}
 		}
 	}()
@@ -442,6 +449,7 @@ func (p *pipeline) streamStageFromFile(input string, exec, next *stageExecutor, 
 
 // streamStage runs a single stage over an input channel of targets.
 func (p *pipeline) streamStage(exec, next *stageExecutor, in <-chan target.Target, out chan target.Target) error {
+	in = p.prepareInput(exec, in)
 	return exec.runPool(p.ctx, p.cancel, in, func(entry target.Target) error {
 		if err := exec.processIP(p.ctx, entry); err != nil {
 			return p.stageErr(err)

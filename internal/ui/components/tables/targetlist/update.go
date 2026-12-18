@@ -12,7 +12,7 @@ import (
 // table when it returns one.
 func (m *Model) Update(msg tea.Msg) (ui.Component, tea.Cmd) {
 	updated, cmd := m.crudTable.Update(msg)
-	if table, ok := updated.(*crud.Model[target.FileInfo]); ok {
+	if table, ok := updated.(*crud.Model[target.ListInfo]); ok {
 		m.crudTable = table
 	}
 

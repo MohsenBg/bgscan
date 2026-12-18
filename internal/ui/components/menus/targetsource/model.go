@@ -34,7 +34,7 @@ func New(session *ui.Session) *Model {
 	}
 	items := []menu.MenuItem{
 		menu.NewMenuItem("▣", "Target List", "i", func() tea.Msg {
-			return m.OpenIPList(func(i *target.FileInfo) tea.Cmd {
+			return m.OpenIPList(func(i *target.ListInfo) tea.Cmd {
 				return ui.OpenComponentCmd(scantype.New(session, i.Path))
 			})
 		}).WithDescription("Pick a list of IPs or domains to scan"),
@@ -51,7 +51,7 @@ func New(session *ui.Session) *Model {
 
 // OpenIPList returns a message that opens the target file picker overlay.
 // The picker calls onSelect once the user picks a file.
-func (m *Model) OpenIPList(onSelect func(*target.FileInfo) tea.Cmd) tea.Msg {
+func (m *Model) OpenIPList(onSelect func(*target.ListInfo) tea.Cmd) tea.Msg {
 	return ui.OpenComponentMsg{Component: targetlistTable.New(m.session, "Select Target File", onSelect)}
 }
 

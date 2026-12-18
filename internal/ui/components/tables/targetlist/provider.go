@@ -20,7 +20,7 @@ type source struct {
 	session *ui.Session
 }
 
-func newSource(session *ui.Session, title string) crud.Source[target.FileInfo] {
+func newSource(session *ui.Session, title string) crud.Source[target.ListInfo] {
 	return &source{
 		title:   title,
 		session: session,
@@ -42,41 +42,41 @@ func (s *source) Columns() []table.ColumnDef {
 	}
 }
 
-func (s *source) Load() ([]target.FileInfo, error) {
-	files, err := target.ListFiles()
+func (s *source) Load() ([]target.ListInfo, error) {
+	files, err := target.Lists()
 	if err != nil {
 		s.session.Env().Log.Error("Failed to load target files: %v", err)
 		return nil, err
 	}
 	s.session.Env().Log.Info("Loaded %d target files", len(files))
 
-	slices.SortFunc(files, func(i, j target.FileInfo) int {
-		return j.CreatedAt.Compare(i.CreatedAt)
+	slices.SortFunc(files, func(i, j target.ListInfo) int {
+		return j.ModifiedAt.Compare(i.ModifiedAt)
 	})
 	return files, nil
 }
 
-func (s *source) RenderRow(item target.FileInfo) table.Row {
+func (s *source) RenderRow(item target.ListInfo) table.Row {
 	return table.Row{
 		item.Name,
 		item.Kind.String(),
-		item.CreatedAt.Format("2006-01-02 15:04:05"),
+		item.ModifiedAt.Format("2006-01-02 15:04:05"),
 		humanize.Bytes(uint64(item.Size)),
 	}
 }
 
 // Identity prefixes the name with the kind because an IP list and a domain
 // list can share the same name.
-func (s *source) Identity(item target.FileInfo) string {
+func (s *source) Identity(item target.ListInfo) string {
 	return item.Kind.String() + ":" + item.Name
 }
 
 // newHooks wires the mutation behaviors. OnAdd only registers the "add"
 // keybinding: the real file-picker workflow is intercepted in Update via
 // crud.MsgActionTrigger, so its body never runs.
-func newHooks(session *ui.Session, onSelect func(*target.FileInfo) tea.Cmd, add func() tea.Cmd) crud.Hooks[target.FileInfo] {
-	hooks := crud.Hooks[target.FileInfo]{
-		OnDelete: func(item target.FileInfo) tea.Cmd {
+func newHooks(session *ui.Session, onSelect func(*target.ListInfo) tea.Cmd, add func() tea.Cmd) crud.Hooks[target.ListInfo] {
+	hooks := crud.Hooks[target.ListInfo]{
+		OnDelete: func(item target.ListInfo) tea.Cmd {
 			return func() tea.Msg {
 				if err := fileutil.RemoveFile(item.Path); err != nil {
 					session.Env().Log.Error("Failed to delete target file: %v", err)
@@ -85,9 +85,9 @@ func newHooks(session *ui.Session, onSelect func(*target.FileInfo) tea.Cmd, add 
 				return nil
 			}
 		},
-		OnRename: func(item target.FileInfo, newName string) tea.Cmd {
+		OnRename: func(item target.ListInfo, newName string) tea.Cmd {
 			return func() tea.Msg {
-				dstPath, err := target.ResolveTargetFilePath(newName, item.Kind)
+				dstPath, err := target.Path(newName, item.Kind)
 				if err != nil {
 					session.Env().Log.Error("Failed to resolve destination path: %v", err)
 					return notice.NewNoticeCmd(session.Env(), "Rename Failed", err.Error(), notice.NOTICE_ERROR)()
@@ -104,7 +104,7 @@ func newHooks(session *ui.Session, onSelect func(*target.FileInfo) tea.Cmd, add 
 	}
 
 	if onSelect != nil {
-		hooks.OnSelect = func(item target.FileInfo) tea.Cmd {
+		hooks.OnSelect = func(item target.ListInfo) tea.Cmd {
 			return onSelect(&item)
 		}
 	}

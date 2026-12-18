@@ -24,12 +24,12 @@ type Model struct {
 	id        ui.ComponentID
 	name      string
 	session   *ui.Session
-	crudTable *crud.Model[target.FileInfo]
+	crudTable *crud.Model[target.ListInfo]
 }
 
 // New creates the target list model with its CRUD table.
 // A nil onSelect disables the select action.
-func New(session *ui.Session, title string, onSelect func(*target.FileInfo) tea.Cmd) *Model {
+func New(session *ui.Session, title string, onSelect func(*target.ListInfo) tea.Cmd) *Model {
 	m := &Model{
 		id:      ui.NewComponentID(),
 		name:    "Target Lists",
@@ -94,7 +94,7 @@ func (m *Model) handleFileSelect(path string) tea.Cmd {
 // don't block rendering.
 func (m *Model) saveTargetFileCmd(srcPath, filename string) tea.Cmd {
 	return func() tea.Msg {
-		result, err := target.Import(context.Background(), srcPath, filename, target.DefaultImportOption())
+		result, err := target.Import(context.Background(), srcPath, filename, target.DefaultImportOptions())
 		if err != nil {
 			m.session.Env().Log.Error("Failed to import target file: %v", err)
 			return notice.NewNoticeCmd(m.session.Env(), "Import Failed", err.Error(), notice.NOTICE_ERROR)()

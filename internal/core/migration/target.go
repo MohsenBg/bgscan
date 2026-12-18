@@ -141,7 +141,7 @@ func detectTargetVersion(path string) (targetVersion, bool, error) {
 		skipped int
 	)
 
-	err := fileutil.StreamCSVWithOffset(path, target.DefaultCSVConfig, func(rec []string, _ int64) error {
+	err := fileutil.StreamCSVWithOffset(path, fileutil.CSVConfig{}, func(rec []string, _ int64) error {
 		hasRows = true
 
 		switch {
@@ -225,7 +225,7 @@ func upgradeTargetV1(path string) (bool, error) {
 
 	var valid int
 	err = target.WriteCSV(tmpPath, func(write func(target.Row) error) error {
-		return fileutil.StreamCSVWithOffset(path, target.DefaultCSVConfig, func(rec []string, _ int64) error {
+		return fileutil.StreamCSVWithOffset(path, fileutil.CSVConfig{}, func(rec []string, _ int64) error {
 			if len(rec) < 1 || len(rec) > 2 {
 				return nil
 			}

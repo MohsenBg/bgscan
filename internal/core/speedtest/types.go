@@ -1,10 +1,8 @@
 package speedtest
 
 import (
-	"context"
 	"fmt"
 	"math"
-	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -43,9 +41,18 @@ func (b BitsPerSec) String() string {
 
 // SpeedResult holds the outcome of a single speed measurement.
 type SpeedResult struct {
-	Speed    BitsPerSec
-	Bytes    uint64
+	Speed BitsPerSec
+
+	// Bytes is total bytes transferred, the data cost. On error it is
+	// the partial diagnostic count and Speed is zero.
+	Bytes uint64
+
+	// MinSpeed is the configured minimum the speed was checked against.
 	MinSpeed BitsPerSec
+
+	// Window is the timed duration: the slope window for download, the
+	// whole request for upload.
+	Window time.Duration
 }
 
 // String returns the measured speed in human readable form.
@@ -129,30 +136,6 @@ func ParseBitsPerSec(s string) (BitsPerSec, error) {
 	return BitsPerSec(result), nil
 }
 
-// DownloadConfig controls a single download measurement.
-type DownloadConfig struct {
-	// Bytes is the number of bytes to request from the test endpoint. Must be > 0.
-	Bytes int64
-
-	// Timeout is the max time for the body transfer. Connection setup excluded.
-	// Zero or negative means no transfer timeout.
-	Timeout time.Duration
-
-	// MinSpeed causes MeasureDownloadSpeed to error if throughput falls below it.
-	MinSpeed BitsPerSec
-
-	// ProxyPort is the local SOCKS5 proxy port used when DialContext is nil.
-	ProxyPort uint16
-
-	// DialContext provides the connection used to reach the test endpoint.
-	// When set, ProxyPort is ignored.
-	DialContext func(
-		ctx context.Context,
-		network string,
-		address string,
-	) (net.Conn, error)
-}
-
 // LatencyConfig controls a single latency measurement.
 type LatencyConfig struct {
 	// URL is the HTTP endpoint used for latency measurement.
@@ -166,17 +149,6 @@ type LatencyConfig struct {
 	// MaxLatency causes MeasureLatency to return an error when the
 	// measured RTT exceeds this threshold.
 	MaxLatency time.Duration
-
-	// ProxyPort is the local SOCKS5 proxy port used when DialContext is nil.
-	ProxyPort uint16
-
-	// DialContext provides the connection used to reach the test endpoint.
-	// When set, ProxyPort is ignored.
-	DialContext func(
-		ctx context.Context,
-		network string,
-		address string,
-	) (net.Conn, error)
 }
 
 // LatencyResult holds the outcome of a single latency measurement.
@@ -196,26 +168,90 @@ func (r LatencyResult) AboveMaximum() bool {
 	return r.MaxLatency > 0 && r.RTT > r.MaxLatency
 }
 
-// UploadConfig controls a single upload measurement.
-type UploadConfig struct {
-	// Bytes is the number of bytes to upload. Must be > 0.
-	Bytes int64
+const maxTestSize = 256 << 20 // 256 MB sanity ceiling for one test
 
-	// Timeout is the maximum time allowed for the transfer.
-	Timeout time.Duration
+// DownloadConfig controls one download measurement: one stream, slope
+// rate after WarmUpSkip, stopping at MinSlopeDuration or Size ceiling.
+type DownloadConfig struct {
+	// Size is the ceiling and request size, in bytes. Default 512 KB.
+	// Raise it (with MinSlopeDuration) for measured fast links.
+	Size int64
 
-	// MinSpeed causes MeasureUploadSpeed to return an error when the
-	// measured speed falls below it.
+	// WarmUpSkip is bytes ignored before the slope clock starts.
+	// Default 128 KB.
+	WarmUpSkip int64
+
+	// MinSlopeDuration is the target slope window time. Default 300 ms.
+	MinSlopeDuration time.Duration
+
+	// MinSpeed is the minimum valid speed. Zero disables the check.
+	// Default 5 Mbps.
 	MinSpeed BitsPerSec
 
-	// ProxyPort is the local SOCKS5 proxy port used when DialContext is nil.
-	ProxyPort uint16
+	// Timeout is the maximum total time, safety wall. Default 10 seconds.
+	Timeout time.Duration
+}
 
-	// DialContext provides the connection used to reach the test endpoint.
-	// When set, ProxyPort is ignored.
-	DialContext func(
-		ctx context.Context,
-		network string,
-		address string,
-	) (net.Conn, error)
+func DefaultDownloadConfig() DownloadConfig {
+	return DownloadConfig{
+		Size:             512 << 10,
+		WarmUpSkip:       128 << 10,
+		MinSlopeDuration: 300 * time.Millisecond,
+		MinSpeed:         5 * Mbps,
+		Timeout:          10 * time.Second,
+	}
+}
+
+func (c DownloadConfig) Validate() error {
+	if c.Size <= 0 || c.Size > maxTestSize {
+		return fmt.Errorf("speedtest: download Size must be 1 to %d bytes", maxTestSize)
+	}
+	if c.WarmUpSkip < 0 {
+		return fmt.Errorf("speedtest: download WarmUpSkip must not be negative")
+	}
+	if c.Size-c.WarmUpSkip < 64<<10 {
+		return fmt.Errorf("speedtest: download Size must be at least WarmUpSkip + 64 KB")
+	}
+	if c.MinSlopeDuration < 100*time.Millisecond ||
+		c.MinSlopeDuration > 5*time.Second {
+		return fmt.Errorf("speedtest: download MinSlopeDuration must be 100ms to 5s")
+	}
+	if c.Timeout <= c.MinSlopeDuration {
+		return fmt.Errorf("speedtest: download Timeout must be bigger than MinSlopeDuration")
+	}
+	return nil
+}
+
+// UploadConfig controls one upload measurement.
+type UploadConfig struct {
+	// Size is the large POST size, in bytes. Default 256 KB.
+	// Raise it for measured fast links.
+	Size int64
+
+	// MinSpeed is the minimum valid speed. Zero disables the check.
+	// Default 1 Mbps.
+	MinSpeed BitsPerSec
+
+	// Timeout is the maximum total time for both POSTs.
+	// Default 10 seconds. A timeout before the first POST
+	// finishes is a fail with no speed.
+	Timeout time.Duration
+}
+
+func DefaultUploadConfig() UploadConfig {
+	return UploadConfig{
+		Size:     256 << 10,
+		MinSpeed: 1 * Mbps,
+		Timeout:  10 * time.Second,
+	}
+}
+
+func (c UploadConfig) Validate() error {
+	if c.Size <= 0 || c.Size > maxTestSize {
+		return fmt.Errorf("speedtest: upload Size must be 1 to %d bytes", maxTestSize)
+	}
+	if c.Timeout <= 4*time.Second {
+		return fmt.Errorf("speedtest: upload Timeout must be bigger than 4s")
+	}
+	return nil
 }

@@ -32,9 +32,9 @@ type MasterDNSProbe struct {
 	tries            int
 }
 
-// Input returns target.KindIP, the only target kind Run accepts.
-func (p *MasterDNSProbe) Input() target.Kind {
-	return target.KindIP
+// Kinds returns AcceptIP: MasterDNS needs an address, never a domain.
+func (p *MasterDNSProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP
 }
 
 // Option sets one field of a MasterDNSProbe during construction.
@@ -122,7 +122,7 @@ func NewMasterDNSProbe(
 		p.socksService = socks.NewService()
 	}
 	if p.speedtestService == nil {
-		p.speedtestService = speedtest.NewService()
+		p.speedtestService = speedtest.NewService(speedtest.Options{})
 	}
 
 	return p, nil
@@ -144,9 +144,9 @@ func (p *MasterDNSProbe) Init(context.Context) error {
 //
 // Domain targets are refused: a probe needs an address, and nothing resolves
 // names yet.
-func (p *MasterDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	if entry.Kind != target.KindIP {
-		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, entry.Domain)
+func (p *MasterDNSProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	if !t.Addr().IsValid() {
+		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, t.Domain())
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -169,7 +169,7 @@ func (p *MasterDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Re
 
 	for attempt := 0; attempt < tries; attempt++ {
 		var res result.Result
-		if res, err = p.runOnce(ctx, entry, localPort); err == nil {
+		if res, err = p.runOnce(ctx, t, localPort); err == nil {
 			return res, nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -180,9 +180,9 @@ func (p *MasterDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Re
 	return nil, probe.NormalizeErr(err)
 }
 
-func (p *MasterDNSProbe) runOnce(ctx context.Context, entry target.Entry, localPort uint16) (result.Result, error) {
+func (p *MasterDNSProbe) runOnce(ctx context.Context, t target.Target, localPort uint16) (result.Result, error) {
 	// RunTunnel blocks until the tunnel session is ready.
-	handle, err := p.masterDNSService.RunTunnel(ctx, p.config, entry.Host(), localPort)
+	handle, err := p.masterDNSService.RunTunnel(ctx, p.config, t.Addr().String(), localPort)
 	if err != nil {
 		return nil, err
 	}
@@ -200,21 +200,27 @@ func (p *MasterDNSProbe) runOnce(ctx context.Context, entry target.Entry, localP
 		return nil, fmt.Errorf("wait for MasterDNS proxy: %w", err)
 	}
 
-	latency, err := p.speedtestService.MeasureLatency(ctx, speedtest.LatencyConfig{
-		Timeout:     p.timeout,
-		MaxLatency:  p.timeout,
-		DialContext: p.dialSOCKS(proxyAddr),
-		URL:         speedtest.GoogleGenerate204HTTP,
+	sess, err := p.speedtestService.Open(speedtest.SessionConfig{DialContext: p.dialSOCKS(proxyAddr)})
+	if err != nil {
+		return nil, fmt.Errorf("open speedtest session: %w", err)
+	}
+	defer sess.Close()
+
+	latency, err := sess.MeasureLatency(ctx, speedtest.LatencyConfig{
+		Timeout:    p.timeout,
+		MaxLatency: p.timeout,
+		URL:        speedtest.GoogleGenerate204HTTP,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("measure latency: %w", err)
 	}
 
 	return MasterDNSResult{
-		Entry:   entry,
-		Latency: latency.RTT,
-		Port:    p.config.ResolverPort,
-		Enc:     p.config.DataEncMethod,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(p.config.ResolverPort),
+			Latency: latency.RTT,
+		},
+		Enc: p.config.DataEncMethod,
 	}, nil
 }
 

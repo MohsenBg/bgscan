@@ -49,22 +49,28 @@ func (m *mockSocksService) Connect(ctx context.Context, conn net.Conn, target st
 }
 
 type mockSpeedtestService struct {
-	measureFn func(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error)
+	measureFn  func(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error)
+	sessionCfg speedtest.SessionConfig
 }
 
-// MeasureDownloadSpeed implements [speedtest.Service].
-func (m *mockSpeedtestService) MeasureDownloadSpeed(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
+func (m *mockSpeedtestService) Open(cfg speedtest.SessionConfig) (speedtest.Session, error) {
+	m.sessionCfg = cfg
+	return m, nil
+}
+
+func (m *mockSpeedtestService) MeasureDownload(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
 
-// MeasureUploadSpeed implements [speedtest.Service].
-func (m *mockSpeedtestService) MeasureUploadSpeed(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
+func (m *mockSpeedtestService) MeasureUpload(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
 
 func (m *mockSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
 	return m.measureFn(ctx, cfg)
 }
+
+func (m *mockSpeedtestService) Close() {}
 
 // ---- helpers -----------------------------------------------------------
 
@@ -211,9 +217,17 @@ func TestRun_SOCKS_Success(t *testing.T) {
 
 	wantLatency := 42 * time.Millisecond
 	entry := mustEntry(t, "2.2.2.2")
-	targetIP := entry.IP.Addr()
+	targetIP := entry.Addr()
 
 	var gotResolverAddr string
+
+	speedSvc := &mockSpeedtestService{}
+	speedSvc.measureFn = func(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
+		if speedSvc.sessionCfg.DialContext == nil {
+			t.Error("expected DialContext to be set")
+		}
+		return speedtest.LatencyResult{RTT: wantLatency}, nil
+	}
 
 	p, err := NewVayDNSProbe(
 		cfg, time.Second,
@@ -228,14 +242,7 @@ func TestRun_SOCKS_Success(t *testing.T) {
 				return conn, nil
 			},
 		}),
-		WithSpeedtestService(&mockSpeedtestService{
-			measureFn: func(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
-				if cfg.DialContext == nil {
-					t.Error("expected DialContext to be set")
-				}
-				return speedtest.LatencyResult{RTT: wantLatency}, nil
-			},
-		}),
+		WithSpeedtestService(speedSvc),
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -250,8 +257,8 @@ func TestRun_SOCKS_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected VayDNSResult, got %T", res)
 	}
-	if got.Entry.IP.Addr() != targetIP {
-		t.Errorf("IP = %v, want %v", got.Entry.IP.Addr(), targetIP)
+	if got.Target.Addr() != targetIP {
+		t.Errorf("IP = %v, want %v", got.Target.Addr(), targetIP)
 	}
 	if got.Latency != wantLatency {
 		t.Errorf("Latency = %v, want %v", got.Latency, wantLatency)
@@ -261,11 +268,11 @@ func TestRun_SOCKS_Success(t *testing.T) {
 	}
 
 	// The scanned target must be passed as the DNS resolver address.
-	if gotResolverAddr != entry.Host() {
+	if gotResolverAddr != entry.HostName() {
 		t.Errorf(
 			"resolverAddr = %s, want %s",
 			gotResolverAddr,
-			entry.Host(),
+			entry.HostName(),
 		)
 	}
 }

@@ -117,9 +117,12 @@ type fakeSpeedtestService struct {
 	gotDialer  func(context.Context, string, string) (net.Conn, error)
 }
 
-func (f *fakeSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
+func (f *fakeSpeedtestService) Open(cfg speedtest.SessionConfig) (speedtest.Session, error) {
 	f.gotDialer = cfg.DialContext
+	return f, nil
+}
 
+func (f *fakeSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
 	if f.latencyErr != nil {
 		return speedtest.LatencyResult{}, f.latencyErr
 	}
@@ -127,13 +130,15 @@ func (f *fakeSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest
 	return speedtest.LatencyResult{RTT: f.latencyRTT}, nil
 }
 
-func (f *fakeSpeedtestService) MeasureDownloadSpeed(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
+func (f *fakeSpeedtestService) MeasureDownload(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
 
-func (f *fakeSpeedtestService) MeasureUploadSpeed(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
+func (f *fakeSpeedtestService) MeasureUpload(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
+
+func (f *fakeSpeedtestService) Close() {}
 
 func validConfig() dns.MasterDNSConfig {
 	cfg := dns.DefaultMasterDNSConfig()
@@ -358,14 +363,14 @@ func TestRun_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("result type = %T, want MasterDNSResult", res)
 	}
-	if gotResult.Entry.IP.Addr() != testIP() {
-		t.Errorf("IP = %v, want %v", gotResult.Entry.IP.Addr(), testIP())
+	if gotResult.Target.Addr() != testIP() {
+		t.Errorf("IP = %v, want %v", gotResult.Target.Addr(), testIP())
 	}
 	if gotResult.Latency != 42*time.Millisecond {
 		t.Errorf("Latency = %v, want 42ms", gotResult.Latency)
 	}
-	if gotResult.Port != validConfig().ResolverPort {
-		t.Errorf("Port = %d, want resolver port %d", gotResult.Port, validConfig().ResolverPort)
+	if gotResult.Target.Port() != validConfig().ResolverPort {
+		t.Errorf("Target.Port() = %d, want resolver port %d", gotResult.Target.Port(), validConfig().ResolverPort)
 	}
 	if gotResult.Enc != dns.EncXOR {
 		t.Errorf("Enc = %v, want XOR", gotResult.Enc)

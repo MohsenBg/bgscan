@@ -2,12 +2,11 @@ package vaydnsprobe
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
-	"github.com/MohsenBg/bgscan/internal/core/target"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 )
 
 const Name = "VayDNS"
@@ -25,86 +24,42 @@ var Schema = result.ResultSchema{
 // through the tunnel until a valid response is received. It excludes the initial
 // tunnel startup overhead to reflect sustained tunnel performance.
 type VayDNSResult struct {
-	Entry             target.Entry // The row that produced this result.
-	Latency           time.Duration
-	Port              uint16                // Local SOCKS5 port allocated for this run.
+	probe.BaseResult
 	Transport         dns.ResolverType      // Underlying DNS transport used for the tunnel (e.g., UDP, DoH, DoT).
 	AuthMethod        dns.AuthMethod        // How the tunnel authenticates.
 	ResolverProxyType dns.ResolverProxyType // Proxy type used to reach the resolver.
 }
 
-// Key returns the identity of the probed target.
-func (r VayDNSResult) Key() string { return r.Entry.Key() }
-
-// KeyType returns the kind of the probed target.
-func (r VayDNSResult) KeyType() target.Kind {
-	return r.Entry.Kind
-}
-
-// Host returns the target's dialable host, for display.
-func (r VayDNSResult) Host() string { return r.Entry.Host() }
-
-// Equal reports whether rs has the same key as r.
-func (r VayDNSResult) Equal(rs result.Result) bool {
-	return r.Key() == rs.Key()
-}
-
 // ToRecord converts the VayDNSResult into a slice of strings for storage.
-// The target comes first, in value,port,path,enable form; the measurements
+// The target comes first, in value,port,uri,enable form; the measurements
 // follow.
 func (r VayDNSResult) ToRecord() []string {
-	return append(r.Entry.EncodeCSV(),
+	return append(r.Target.EncodeCSV(),
 		result.FormatDuration(r.Latency),
-		fmt.Sprintf("%d", r.Port),
 		string(r.Transport),
 		string(r.AuthMethod),
 		string(r.ResolverProxyType),
 	)
 }
 
-// Score rates lower latency higher; sub-millisecond values clamp to 1ms to
-// avoid dividing by zero.
-func (r VayDNSResult) Score() float64 {
-	ms := float64(r.Latency.Milliseconds())
-	if ms < 1 {
-		ms = 1
-	}
-	return 1000.0 / ms
-}
-
 func parseVayDNSResult(record []string) (result.Result, error) {
-	const (
-		entryFields  = 4
-		resultFields = 5
-	)
-
-	if len(record) < entryFields+resultFields {
-		return nil, fmt.Errorf(
-			"invalid VayDNS result record: expected at least %d fields, got %d",
-			entryFields+resultFields, len(record),
-		)
-	}
-
-	entry, err := target.ParseRecord(record[:entryFields])
+	t, fields, err := probe.SplitResultRecord(record, Name, 4)
 	if err != nil {
 		return nil, err
 	}
-
-	fields := record[entryFields:]
 
 	latency, err := time.ParseDuration(fields[0])
 	if err != nil {
 		return nil, fmt.Errorf("parse latency: %w", err)
 	}
 
-	port, _ := strconv.ParseUint(fields[1], 10, 16)
-
 	return VayDNSResult{
-		Entry:             entry,
-		Latency:           latency,
-		Port:              uint16(port),
-		Transport:         dns.ParseResolverType(fields[2]),
-		AuthMethod:        dns.ParseAuthMethod(fields[3]),
-		ResolverProxyType: dns.ParseResolverProxyType(fields[4]),
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: latency,
+		},
+		Transport:         dns.ParseResolverType(fields[1]),
+		AuthMethod:        dns.ParseAuthMethod(fields[2]),
+		ResolverProxyType: dns.ParseResolverProxyType(fields[3]),
 	}, nil
 }

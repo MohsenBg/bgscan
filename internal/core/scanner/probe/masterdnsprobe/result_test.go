@@ -8,17 +8,18 @@ import (
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
 // entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // TestMasterDNSResult_KeyAndType checks master dns result key and type.
 func TestMasterDNSResult_KeyAndType(t *testing.T) {
-	r := MasterDNSResult{Entry: entryOf(netip.MustParseAddr("1.2.3.4"))}
+	r := MasterDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("1.2.3.4"))}}
 
 	if got := r.Key(); got != "1.2.3.4/32:0:" {
 		t.Errorf("Key() = %q, want 1.2.3.4/32:0:", got)
@@ -30,12 +31,12 @@ func TestMasterDNSResult_KeyAndType(t *testing.T) {
 
 // TestMasterDNSResult_Equal checks master dns result equal.
 func TestMasterDNSResult_Equal(t *testing.T) {
-	base := MasterDNSResult{Entry: entryOf(netip.MustParseAddr("8.8.8.8"))}
+	base := MasterDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("8.8.8.8"))}}
 
-	if !base.Equal(MasterDNSResult{Entry: entryOf(netip.MustParseAddr("8.8.8.8")), Latency: time.Second}) {
+	if !base.Equal(MasterDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("8.8.8.8")), Latency: time.Second}}) {
 		t.Error("same IP should be equal")
 	}
-	if base.Equal(MasterDNSResult{Entry: entryOf(netip.MustParseAddr("1.1.1.1"))}) {
+	if base.Equal(MasterDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("1.1.1.1"))}}) {
 		t.Error("different IP should not be equal")
 	}
 }
@@ -43,13 +44,16 @@ func TestMasterDNSResult_Equal(t *testing.T) {
 // TestMasterDNSResult_ToRecord checks master dns result to record.
 func TestMasterDNSResult_ToRecord(t *testing.T) {
 	r := MasterDNSResult{
-		Entry:   entryOf(netip.MustParseAddr("2001:db8::1")),
-		Latency: 1500 * time.Millisecond,
-		Port:    20010,
-		Enc:     dns.EncChaCha20,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("2001:db8::1")).WithPort(20010),
+
+			Latency: 1500 * time.Millisecond,
+		},
+		Enc: dns.EncChaCha20,
 	}
 
-	want := []string{"2001:db8::1/128", "0", "", "1", "1.50s", "20010", "ChaCha20"}
+	want := []string{"2001:db8::1/128", "20010", "", "1", "1.50s", "ChaCha20"}
 
 	if got := r.ToRecord(); !reflect.DeepEqual(got, want) {
 		t.Errorf("ToRecord() = %#v, want %#v", got, want)
@@ -87,22 +91,28 @@ func TestParseMasterDNSResult(t *testing.T) {
 	}{
 		{
 			name:   "full record",
-			record: []string{ip, "0", "", "1", "250ms", "20010", "AES-128-GCM"},
+			record: []string{ip, "20010", "", "1", "250ms", "AES-128-GCM"},
 			want: MasterDNSResult{
-				Entry:   entryOf(netip.MustParseAddr("1.2.3.4")),
-				Latency: 250 * time.Millisecond,
-				Port:    20010,
-				Enc:     dns.EncAES128GCM,
+				BaseResult: probe.BaseResult{
+
+					Target: entryOf(netip.MustParseAddr("1.2.3.4")).WithPort(20010),
+
+					Latency: 250 * time.Millisecond,
+				},
+				Enc: dns.EncAES128GCM,
 			},
 		},
 		{
 			name:   "port only",
-			record: []string{ip, "0", "", "1", "250ms", "1234", "XOR"},
+			record: []string{ip, "1234", "", "1", "250ms", "XOR"},
 			want: MasterDNSResult{
-				Entry:   entryOf(netip.MustParseAddr("1.2.3.4")),
-				Latency: 250 * time.Millisecond,
-				Port:    1234,
-				Enc:     dns.EncXOR,
+				BaseResult: probe.BaseResult{
+
+					Target: entryOf(netip.MustParseAddr("1.2.3.4")).WithPort(1234),
+
+					Latency: 250 * time.Millisecond,
+				},
+				Enc: dns.EncXOR,
 			},
 		},
 		{
@@ -117,17 +127,17 @@ func TestParseMasterDNSResult(t *testing.T) {
 		},
 		{
 			name:    "bad ip",
-			record:  []string{"not-an-ip", "0", "", "1", "250ms", "1234", "XOR"},
+			record:  []string{"not-an-ip", "0", "", "1", "250ms", "XOR"},
 			wantErr: true,
 		},
 		{
 			name:    "bad latency",
-			record:  []string{ip, "0", "", "1", "soon", "1234", "XOR"},
+			record:  []string{ip, "0", "", "1", "soon", "XOR"},
 			wantErr: true,
 		},
 		{
 			name:    "bad port",
-			record:  []string{ip, "0", "", "1", "250ms", "port", "XOR"},
+			record:  []string{ip, "port", "", "1", "250ms", "XOR"},
 			wantErr: true,
 		},
 	}
@@ -157,10 +167,13 @@ func TestParseMasterDNSResult(t *testing.T) {
 // TestMasterDNSResult_ParseRoundTrip checks master dns result parse round trip.
 func TestMasterDNSResult_ParseRoundTrip(t *testing.T) {
 	original := MasterDNSResult{
-		Entry:   entryOf(netip.MustParseAddr("5.6.7.8")),
-		Latency: 321 * time.Millisecond,
-		Port:    20100,
-		Enc:     dns.EncAES256GCM,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("5.6.7.8")).WithPort(20100),
+
+			Latency: 321 * time.Millisecond,
+		},
+		Enc: dns.EncAES256GCM,
 	}
 
 	parsed, err := parseMasterDNSResult(original.ToRecord())

@@ -30,9 +30,10 @@ type VayDNSProbe struct {
 	tries            int
 }
 
-// Input returns the target kind the probe accepts.
-func (v *VayDNSProbe) Input() target.Kind {
-	return target.KindHost
+// Kinds returns AcceptIP | AcceptDomain: a tunnel may target an address or
+// a hostname.
+func (v *VayDNSProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP | probe.AcceptDomain
 }
 
 // Option configures a VayDNSProbe.
@@ -131,7 +132,7 @@ func NewVayDNSProbe(
 		p.socksService = socks.NewService()
 	}
 	if p.speedtestService == nil {
-		p.speedtestService = speedtest.NewService()
+		p.speedtestService = speedtest.NewService(speedtest.Options{})
 	}
 
 	return p, nil
@@ -149,7 +150,7 @@ func (v *VayDNSProbe) Init(context.Context) error {
 
 // Run tests VayDNS connectivity for the entry's address, retrying failed
 // attempts up to the configured tries.
-func (v *VayDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (v *VayDNSProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -162,7 +163,7 @@ func (v *VayDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Resul
 	var err error
 	for attempt := 0; attempt < tries; attempt++ {
 		var res result.Result
-		if res, err = v.runOnce(ctx, entry); err == nil {
+		if res, err = v.runOnce(ctx, t); err == nil {
 			return res, nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -173,10 +174,10 @@ func (v *VayDNSProbe) Run(ctx context.Context, entry target.Entry) (result.Resul
 	return nil, probe.NormalizeErr(err)
 }
 
-func (v *VayDNSProbe) runOnce(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (v *VayDNSProbe) runOnce(ctx context.Context, t target.Target) (result.Result, error) {
 	// The scanned target acts as the DNS resolver, matching the
 	// Slipstream and DNSTT probes.
-	tunnel, err := v.vaydnsService.NewTunnel(ctx, v.cfg, entry.Host())
+	tunnel, err := v.vaydnsService.NewTunnel(ctx, v.cfg, t.HostName())
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +201,7 @@ func (v *VayDNSProbe) runOnce(ctx context.Context, entry target.Entry) (result.R
 		return nil, err
 	}
 
-	return v.measureLatency(ctx, entry, dialContext)
+	return v.measureLatency(ctx, t, dialContext)
 }
 
 // dialSSH authenticates an SSH session over tunnel and returns a
@@ -305,23 +306,29 @@ func (v *VayDNSProbe) dialSOCKS(tunnel net.Conn) (func(context.Context, string, 
 
 func (v *VayDNSProbe) measureLatency(
 	ctx context.Context,
-	entry target.Entry,
+	t target.Target,
 	dialContext func(context.Context, string, string) (net.Conn, error),
 ) (result.Result, error) {
-	latency, err := v.speedtestService.MeasureLatency(ctx, speedtest.LatencyConfig{
-		ProxyPort:   0,
-		Timeout:     v.timeout,
-		MaxLatency:  v.timeout,
-		DialContext: dialContext,
-		URL:         speedtest.GoogleGenerate204HTTP,
+	sess, err := v.speedtestService.Open(speedtest.SessionConfig{DialContext: dialContext})
+	if err != nil {
+		return nil, fmt.Errorf("open speedtest session: %w", err)
+	}
+	defer sess.Close()
+
+	latency, err := sess.MeasureLatency(ctx, speedtest.LatencyConfig{
+		Timeout:    v.timeout,
+		MaxLatency: v.timeout,
+		URL:        speedtest.GoogleGenerate204HTTP,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("measure latency: %w", err)
 	}
 
 	return VayDNSResult{
-		Entry:             entry,
-		Latency:           latency.RTT,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(v.cfg.ResolverPort),
+			Latency: latency.RTT,
+		},
 		Transport:         v.cfg.ResolverType,
 		AuthMethod:        v.cfg.AuthMethod,
 		ResolverProxyType: v.cfg.ProxyType,

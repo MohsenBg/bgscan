@@ -35,10 +35,10 @@ type DNSTTProbe struct {
 	tries            int
 }
 
-// Input returns the kind of entry the probe accepts. DNSTT tunnels
-// are built for host entries.
-func (d *DNSTTProbe) Input() target.Kind {
-	return target.KindHost
+// Kinds returns AcceptIP | AcceptDomain: a tunnel may target an address or
+// a hostname.
+func (d *DNSTTProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP | probe.AcceptDomain
 }
 
 // Option configures a DNSTTProbe. Options are passed to NewDNSTTProbe.
@@ -134,7 +134,7 @@ func NewDNSTTProbe(
 		p.socksService = socks.NewService()
 	}
 	if p.speedtestService == nil {
-		p.speedtestService = speedtest.NewService()
+		p.speedtestService = speedtest.NewService(speedtest.Options{})
 	}
 
 	return p, nil
@@ -155,7 +155,7 @@ func (d *DNSTTProbe) Init(context.Context) error {
 // attempts up to the configured tries. It returns the context error
 // at once when ctx is cancelled, and it returns the last failure,
 // passed through probe.NormalizeErr, after all tries fail.
-func (d *DNSTTProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (d *DNSTTProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (d *DNSTTProbe) Run(ctx context.Context, entry target.Entry) (result.Result
 	var err error
 	for attempt := 0; attempt < tries; attempt++ {
 		var res result.Result
-		if res, err = d.runOnce(ctx, entry); err == nil {
+		if res, err = d.runOnce(ctx, t); err == nil {
 			return res, nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -179,9 +179,9 @@ func (d *DNSTTProbe) Run(ctx context.Context, entry target.Entry) (result.Result
 	return nil, probe.NormalizeErr(err)
 }
 
-func (d *DNSTTProbe) runOnce(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (d *DNSTTProbe) runOnce(ctx context.Context, t target.Target) (result.Result, error) {
 	cfg := d.cfg
-	tunnel, err := d.dnsttService.NewTunnel(ctx, cfg, entry.Host())
+	tunnel, err := d.dnsttService.NewTunnel(ctx, cfg, t.HostName())
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (d *DNSTTProbe) runOnce(ctx context.Context, entry target.Entry) (result.Re
 		return nil, err
 	}
 
-	return d.measureLatency(ctx, entry, dialContext)
+	return d.measureLatency(ctx, t, dialContext)
 }
 
 // dialSSH authenticates an SSH session over tunnel and returns a
@@ -313,25 +313,30 @@ func (d *DNSTTProbe) dialSOCKS(tunnel net.Conn) (func(context.Context, string, s
 
 func (d *DNSTTProbe) measureLatency(
 	ctx context.Context,
-	entry target.Entry,
+	t target.Target,
 	dialContext func(context.Context, string, string) (net.Conn, error),
 ) (result.Result, error) {
-	latency, err := d.speedtestService.MeasureLatency(ctx, speedtest.LatencyConfig{
-		ProxyPort:   0,
-		Timeout:     d.timeout,
-		MaxLatency:  d.timeout,
-		DialContext: dialContext,
-		URL:         speedtest.GoogleGenerate204HTTP,
+	sess, err := d.speedtestService.Open(speedtest.SessionConfig{DialContext: dialContext})
+	if err != nil {
+		return nil, fmt.Errorf("open speedtest session: %w", err)
+	}
+	defer sess.Close()
+
+	latency, err := sess.MeasureLatency(ctx, speedtest.LatencyConfig{
+		Timeout:    d.timeout,
+		MaxLatency: d.timeout,
+		URL:        speedtest.GoogleGenerate204HTTP,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("measure latency: %w", err)
 	}
 
 	return DNSTTResult{
-		Entry:             entry,
-		Latency:           latency.RTT,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(d.cfg.ResolverPort),
+			Latency: latency.RTT,
+		},
 		Transport:         d.cfg.ResolverType,
-		Port:              d.cfg.ResolverPort,
 		AuthMethod:        d.cfg.AuthMethod,
 		ResolverProxyType: d.cfg.ProxyType,
 	}, nil

@@ -7,24 +7,28 @@ import (
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
 // mustEntry wraps an address in the single-address row a probe now receives.
-func mustEntry(t *testing.T, s string) target.Entry {
+func mustEntry(t *testing.T, s string) target.Target {
 	t.Helper()
 
 	addr := netip.MustParseAddr(s)
 
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // TestVayDNSResult_ToRecord covers the vay dnsresult to record scenario.
 func TestVayDNSResult_ToRecord(t *testing.T) {
 	r := VayDNSResult{
-		Entry:             mustEntry(t, "1.2.3.4"),
-		Latency:           125 * time.Millisecond,
-		Port:              1080,
+		BaseResult: probe.BaseResult{
+
+			Target: mustEntry(t, "1.2.3.4").WithPort(1080),
+
+			Latency: 125 * time.Millisecond,
+		},
 		Transport:         dns.ResolverTypeUDP,
 		AuthMethod:        dns.AuthNone,
 		ResolverProxyType: dns.ResolverProxySOCKS,
@@ -34,11 +38,10 @@ func TestVayDNSResult_ToRecord(t *testing.T) {
 
 	want := []string{
 		"1.2.3.4/32",
-		"0",
+		"1080",
 		"",
 		"1",
 		"125.00ms",
-		"1080",
 		string(dns.ResolverTypeUDP),
 		"none",
 		"socks",
@@ -109,7 +112,7 @@ func TestVayDNSResult_Score(t *testing.T) {
 func TestVayDNSResult_Key(t *testing.T) {
 	entry := mustEntry(t, "2001:db8::1")
 	r := VayDNSResult{
-		Entry: entry,
+		BaseResult: probe.BaseResult{Target: entry},
 	}
 
 	if got := r.Key(); got != entry.Key() {
@@ -129,7 +132,7 @@ func TestVayDNSResult_KeyType(t *testing.T) {
 // TestVayDNSResult_Equal covers the vay dnsresult equal scenario.
 func TestVayDNSResult_Equal(t *testing.T) {
 	r := VayDNSResult{
-		Entry: mustEntry(t, "1.2.3.4"),
+		BaseResult: probe.BaseResult{Target: mustEntry(t, "1.2.3.4")},
 	}
 
 	tests := []struct {
@@ -140,14 +143,14 @@ func TestVayDNSResult_Equal(t *testing.T) {
 		{
 			name: "same IP",
 			rs: VayDNSResult{
-				Entry: mustEntry(t, "1.2.3.4"),
+				BaseResult: probe.BaseResult{Target: mustEntry(t, "1.2.3.4")},
 			},
 			want: true,
 		},
 		{
 			name: "different IP",
 			rs: VayDNSResult{
-				Entry: mustEntry(t, "5.6.7.8"),
+				BaseResult: probe.BaseResult{Target: mustEntry(t, "5.6.7.8")},
 			},
 			want: false,
 		},
@@ -173,17 +176,19 @@ func TestParseVayDNSResult(t *testing.T) {
 		{
 			name: "full record",
 			record: []string{
-				"1.2.3.4/32", "0", "", "1",
+				"1.2.3.4/32", "1080", "", "1",
 				"125ms",
-				"1080",
 				string(dns.ResolverTypeUDP),
 				string(dns.AuthNone),
 				string(dns.ResolverProxySOCKS),
 			},
 			want: VayDNSResult{
-				Entry:             mustEntry(t, "1.2.3.4"),
-				Latency:           125 * time.Millisecond,
-				Port:              1080,
+				BaseResult: probe.BaseResult{
+
+					Target: mustEntry(t, "1.2.3.4").WithPort(1080),
+
+					Latency: 125 * time.Millisecond,
+				},
 				Transport:         dns.ResolverTypeUDP,
 				AuthMethod:        dns.AuthNone,
 				ResolverProxyType: dns.ResolverProxySOCKS,
@@ -194,21 +199,15 @@ func TestParseVayDNSResult(t *testing.T) {
 			record: []string{
 				"192.0.2.10/32", "8443", "/probe", "1",
 				"125ms",
-				"1080",
 				string(dns.ResolverTypeUDP),
 				string(dns.AuthPassword),
 				string(dns.ResolverProxySSH),
 			},
 			want: VayDNSResult{
-				Entry: target.Entry{
-					Kind:   target.KindIP,
-					IP:     netip.MustParsePrefix("192.0.2.10/32"),
-					Port:   8443,
-					Path:   "/probe",
-					Enable: true,
+				BaseResult: probe.BaseResult{
+					Target:  target.NewIPTarget(netip.MustParseAddr("192.0.2.10"), 8443, "/probe"),
+					Latency: 125 * time.Millisecond,
 				},
-				Latency:           125 * time.Millisecond,
-				Port:              1080,
 				Transport:         dns.ResolverTypeUDP,
 				AuthMethod:        dns.AuthPassword,
 				ResolverProxyType: dns.ResolverProxySSH,
@@ -217,17 +216,19 @@ func TestParseVayDNSResult(t *testing.T) {
 		{
 			name: "IPv6",
 			record: []string{
-				"2001:db8::1/128", "0", "", "1",
+				"2001:db8::1/128", "5353", "", "1",
 				"250ms",
-				"5353",
 				string(dns.ResolverTypeUDP),
 				string(dns.AuthNone),
 				string(dns.ResolverProxySOCKS),
 			},
 			want: VayDNSResult{
-				Entry:             mustEntry(t, "2001:db8::1"),
-				Latency:           250 * time.Millisecond,
-				Port:              5353,
+				BaseResult: probe.BaseResult{
+
+					Target: mustEntry(t, "2001:db8::1").WithPort(5353),
+
+					Latency: 250 * time.Millisecond,
+				},
 				Transport:         dns.ResolverTypeUDP,
 				AuthMethod:        dns.AuthNone,
 				ResolverProxyType: dns.ResolverProxySOCKS,
@@ -251,7 +252,6 @@ func TestParseVayDNSResult(t *testing.T) {
 			record: []string{
 				"not-an-ip", "0", "", "1",
 				"100ms",
-				"1080",
 				string(dns.ResolverTypeUDP),
 				string(dns.AuthNone),
 				string(dns.ResolverProxySOCKS),
@@ -263,31 +263,11 @@ func TestParseVayDNSResult(t *testing.T) {
 			record: []string{
 				"1.2.3.4/32", "0", "", "1",
 				"not-a-duration",
-				"1080",
 				string(dns.ResolverTypeUDP),
 				string(dns.AuthNone),
 				string(dns.ResolverProxySOCKS),
 			},
 			wantError: true,
-		},
-		{
-			name: "invalid port defaults to zero",
-			record: []string{
-				"1.2.3.4/32", "0", "", "1",
-				"100ms",
-				"invalid",
-				string(dns.ResolverTypeUDP),
-				string(dns.AuthNone),
-				string(dns.ResolverProxySOCKS),
-			},
-			want: VayDNSResult{
-				Entry:             mustEntry(t, "1.2.3.4"),
-				Latency:           100 * time.Millisecond,
-				Port:              0,
-				Transport:         dns.ResolverTypeUDP,
-				AuthMethod:        dns.AuthNone,
-				ResolverProxyType: dns.ResolverProxySOCKS,
-			},
 		},
 	}
 
@@ -311,8 +291,8 @@ func TestParseVayDNSResult(t *testing.T) {
 				t.Fatalf("parseVayDNSResult() returned %T, want VayDNSResult", got)
 			}
 
-			if result.Entry.Key() != tt.want.Entry.Key() {
-				t.Errorf("Entry = %v, want %v", result.Entry, tt.want.Entry)
+			if result.Target.Key() != tt.want.Target.Key() {
+				t.Errorf("Entry = %v, want %v", result.Target.Key(), tt.want.Target.Key())
 			}
 
 			if result.Latency != tt.want.Latency {

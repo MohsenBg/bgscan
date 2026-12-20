@@ -94,8 +94,15 @@ type fakeSpeedtestService struct {
 	result speedtest.LatencyResult
 	err    error
 
-	called bool
-	cfg    speedtest.LatencyConfig
+	called     bool
+	cfg        speedtest.LatencyConfig
+	sessionCfg speedtest.SessionConfig
+	closed     bool
+}
+
+func (f *fakeSpeedtestService) Open(cfg speedtest.SessionConfig) (speedtest.Session, error) {
+	f.sessionCfg = cfg
+	return f, nil
 }
 
 func (f *fakeSpeedtestService) MeasureLatency(
@@ -107,8 +114,8 @@ func (f *fakeSpeedtestService) MeasureLatency(
 
 	// Exercise the dialer so probe-level connection errors surface,
 	// mirroring what the real service does.
-	if cfg.DialContext != nil {
-		conn, dialErr := cfg.DialContext(ctx, "tcp", "127.0.0.1:1080")
+	if f.sessionCfg.DialContext != nil {
+		conn, dialErr := f.sessionCfg.DialContext(ctx, "tcp", "127.0.0.1:1080")
 		if dialErr == nil && conn != nil {
 			_ = conn.Close()
 		}
@@ -121,19 +128,15 @@ func (f *fakeSpeedtestService) MeasureLatency(
 	return f.result, nil
 }
 
-func (f *fakeSpeedtestService) MeasureDownloadSpeed(
-	context.Context,
-	speedtest.DownloadConfig,
-) (speedtest.SpeedResult, error) {
+func (f *fakeSpeedtestService) MeasureDownload(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
 
-func (f *fakeSpeedtestService) MeasureUploadSpeed(
-	context.Context,
-	speedtest.UploadConfig,
-) (speedtest.SpeedResult, error) {
+func (f *fakeSpeedtestService) MeasureUpload(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
+
+func (f *fakeSpeedtestService) Close() { f.closed = true }
 
 func validConfig() dns.DNSTTConfig {
 	return dns.DNSTTConfig{
@@ -540,8 +543,8 @@ func TestRunSOCKSSuccess(t *testing.T) {
 		t.Fatalf("result type = %T, want DNSTTResult", gotResult)
 	}
 
-	if got.Entry.IP.Addr() != testIP() {
-		t.Fatalf("IP = %s, want %s", got.Entry.IP.Addr(), testIP())
+	if got.Target.Addr() != testIP() {
+		t.Fatalf("IP = %s, want %s", got.Target.Addr(), testIP())
 	}
 
 	if got.Latency != 120*time.Millisecond {
@@ -559,10 +562,10 @@ func TestRunSOCKSSuccess(t *testing.T) {
 		)
 	}
 
-	if got.Port != config.ResolverPort {
+	if got.Target.Port() != config.ResolverPort {
 		t.Fatalf(
-			"port = %d, want %d",
-			got.Port,
+			"target port = %d, want %d",
+			got.Target.Port(),
 			config.ResolverPort,
 		)
 	}
@@ -612,18 +615,18 @@ func TestRunSOCKSSuccess(t *testing.T) {
 		)
 	}
 
-	if speedtestService.cfg.ProxyPort != 0 {
+	if speedtestService.sessionCfg.ProxyPort != 0 {
 		t.Fatalf(
 			"proxy port = %d, want 0",
-			speedtestService.cfg.ProxyPort,
+			speedtestService.sessionCfg.ProxyPort,
 		)
 	}
 
-	if speedtestService.cfg.DialContext == nil {
+	if speedtestService.sessionCfg.DialContext == nil {
 		t.Fatal("DialContext is nil")
 	}
 
-	conn, err := speedtestService.cfg.DialContext(
+	conn, err := speedtestService.sessionCfg.DialContext(
 		context.Background(),
 		"tcp",
 		"example.com:443",

@@ -8,12 +8,13 @@ import (
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
-// entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+// entryOf wraps an address in the single-address probe target.
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 func mustAddr(t *testing.T, s string) netip.Addr {
@@ -31,7 +32,7 @@ func TestDNSTTResult_Key(t *testing.T) {
 	t.Parallel()
 
 	r := DNSTTResult{
-		Entry: entryOf(mustAddr(t, "1.2.3.4")),
+		BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "1.2.3.4"))},
 	}
 
 	got := r.Key()
@@ -59,7 +60,7 @@ func TestDNSTTResult_Equal(t *testing.T) {
 	t.Parallel()
 
 	base := DNSTTResult{
-		Entry: entryOf(mustAddr(t, "8.8.8.8")),
+		BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "8.8.8.8"))},
 	}
 
 	tests := []struct {
@@ -70,24 +71,25 @@ func TestDNSTTResult_Equal(t *testing.T) {
 		{
 			name: "same ip",
 			other: DNSTTResult{
-				Entry: entryOf(mustAddr(t, "8.8.8.8")),
+				BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "8.8.8.8"))},
 			},
 			want: true,
 		},
 		{
 			name: "different ip",
 			other: DNSTTResult{
-				Entry: entryOf(mustAddr(t, "1.1.1.1")),
+				BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "1.1.1.1"))},
 			},
 			want: false,
 		},
 		{
 			name: "same key different fields",
 			other: DNSTTResult{
-				Entry:     entryOf(mustAddr(t, "8.8.8.8")),
-				Latency:   250 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "8.8.8.8")),
+					Latency: 250 * time.Millisecond,
+				},
 				Transport: dns.ResolverType("doh"),
-				Port:      1080,
 			},
 			want: true,
 		},
@@ -111,18 +113,18 @@ func TestDNSTTResult_ToRecord(t *testing.T) {
 	t.Parallel()
 
 	r := DNSTTResult{
-		Entry:     entryOf(mustAddr(t, "2001:db8::1")),
-		Latency:   1500 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+			Target:  entryOf(mustAddr(t, "2001:db8::1")).WithPort(1080),
+			Latency: 1500 * time.Millisecond,
+		},
 		Transport: dns.ResolverType("udp"),
-		Port:      1080,
 	}
 
 	got := r.ToRecord()
 	want := []string{
-		"2001:db8::1/128", "0", "", "1",
+		"2001:db8::1/128", "1080", "", "1",
 		"1.50s",
 		"udp",
-		"1080",
 		"",
 		"",
 	}
@@ -204,12 +206,11 @@ func TestParseDNSTTResult_BackwardCompatibleOldFormat(t *testing.T) {
 func TestParseDNSTTResult_NewFormat(t *testing.T) {
 	t.Parallel()
 
-	// New format: entry fields (value, port, path, enable) + result fields (latency, transport, port, auth, proxy)
+	// Format: entry fields (value, port, path, enable) + result fields (latency, transport, auth, proxy)
 	record := []string{
-		"8.8.8.8/32", "0", "", "1",
+		"8.8.8.8/32", "1080", "", "1",
 		"150ms",
 		"udp",
-		"1080",
 		"none",
 		"socks",
 	}
@@ -224,8 +225,8 @@ func TestParseDNSTTResult_NewFormat(t *testing.T) {
 		t.Fatalf("parseDNSTTResult() type = %T, want DNSTTResult", got)
 	}
 
-	if res.Entry.IP.Addr() != mustAddr(t, "8.8.8.8") {
-		t.Fatalf("IP = %v, want %v", res.Entry.IP.Addr(), mustAddr(t, "8.8.8.8"))
+	if res.Target.Addr() != mustAddr(t, "8.8.8.8") {
+		t.Fatalf("IP = %v, want %v", res.Target.Addr(), mustAddr(t, "8.8.8.8"))
 	}
 	if res.Latency != 150*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", res.Latency, 150*time.Millisecond)
@@ -233,8 +234,8 @@ func TestParseDNSTTResult_NewFormat(t *testing.T) {
 	if res.Transport != dns.ParseResolverType("udp") {
 		t.Fatalf("Transport = %q, want %q", res.Transport, dns.ParseResolverType("udp"))
 	}
-	if res.Port != 1080 {
-		t.Fatalf("Port = %d, want %d", res.Port, 1080)
+	if res.Target.Port() != 1080 {
+		t.Fatalf("Target.Port() = %d, want %d", res.Target.Port(), 1080)
 	}
 	if res.AuthMethod != dns.AuthNone {
 		t.Fatalf("AuthMethod = %q, want %q", res.AuthMethod, dns.AuthNone)
@@ -249,10 +250,9 @@ func TestParseDNSTTResult_IPv6(t *testing.T) {
 	t.Parallel()
 
 	record := []string{
-		"2001:db8::5/128", "0", "", "1",
+		"2001:db8::5/128", "9050", "", "1",
 		"2.00s",
 		"doh",
-		"9050",
 		"none",
 		"socks",
 	}
@@ -267,8 +267,8 @@ func TestParseDNSTTResult_IPv6(t *testing.T) {
 		t.Fatalf("parseDNSTTResult() type = %T, want DNSTTResult", got)
 	}
 
-	if res.Entry.IP.Addr() != mustAddr(t, "2001:db8::5") {
-		t.Fatalf("IP = %v, want %v", res.Entry.IP.Addr(), mustAddr(t, "2001:db8::5"))
+	if res.Target.Addr() != mustAddr(t, "2001:db8::5") {
+		t.Fatalf("IP = %v, want %v", res.Target.Addr(), mustAddr(t, "2001:db8::5"))
 	}
 	if res.Latency != 2*time.Second {
 		t.Fatalf("Latency = %v, want %v", res.Latency, 2*time.Second)
@@ -276,8 +276,8 @@ func TestParseDNSTTResult_IPv6(t *testing.T) {
 	if res.Transport != dns.ParseResolverType("doh") {
 		t.Fatalf("Transport = %q, want %q", res.Transport, dns.ParseResolverType("doh"))
 	}
-	if res.Port != 9050 {
-		t.Fatalf("Port = %d, want %d", res.Port, 9050)
+	if res.Target.Port() != 9050 {
+		t.Fatalf("Target.Port() = %d, want 9050", res.Target.Port())
 	}
 }
 
@@ -298,23 +298,18 @@ func TestParseDNSTTResult_Errors(t *testing.T) {
 		},
 		{
 			name:      "invalid ip",
-			record:    []string{"not-an-ip", "0", "", "1", "100ms", "udp", "1080", "none", "socks"},
+			record:    []string{"not-an-ip", "0", "", "1", "100ms", "udp", "none", "socks"},
 			wantError: true,
 		},
 		{
 			name:      "invalid latency",
-			record:    []string{"1.1.1.1/32", "0", "", "1", "not-a-duration", "udp", "1080", "none", "socks"},
+			record:    []string{"1.1.1.1/32", "0", "", "1", "not-a-duration", "udp", "none", "socks"},
 			wantError: true,
 		},
 		{
-			name:      "invalid port defaults to zero",
-			record:    []string{"1.1.1.1/32", "0", "", "1", "100ms", "udp", "not-a-port", "none", "socks"},
-			wantError: false,
-			checkResult: func(t *testing.T, res DNSTTResult) {
-				if res.Port != 0 {
-					t.Fatalf("Port = %d, want 0 for invalid port", res.Port)
-				}
-			},
+			name:      "invalid port",
+			record:    []string{"1.1.1.1/32", "not-a-port", "", "1", "100ms", "udp", "none", "socks"},
+			wantError: true,
 		},
 	}
 
@@ -365,7 +360,7 @@ func TestSchema_Metadata(t *testing.T) {
 func TestSchema_Parser(t *testing.T) {
 	t.Parallel()
 
-	record := []string{"9.9.9.9/32", "0", "", "1", "300ms", "dot", "1081", "none", "socks"}
+	record := []string{"9.9.9.9/32", "1081", "", "1", "300ms", "dot", "none", "socks"}
 
 	got, err := Schema.Parser(record)
 	if err != nil {
@@ -377,13 +372,13 @@ func TestSchema_Parser(t *testing.T) {
 		t.Fatalf("Schema.Parser() type = %T, want DNSTTResult", got)
 	}
 
-	if res.Entry.IP.Addr() != mustAddr(t, "9.9.9.9") {
-		t.Fatalf("IP = %v, want %v", res.Entry.IP.Addr(), mustAddr(t, "9.9.9.9"))
+	if res.Target.Addr() != mustAddr(t, "9.9.9.9") {
+		t.Fatalf("IP = %v, want %v", res.Target.Addr(), mustAddr(t, "9.9.9.9"))
 	}
 	if res.Latency != 300*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", res.Latency, 300*time.Millisecond)
 	}
-	if res.Port != 1081 {
-		t.Fatalf("Port = %d, want %d", res.Port, 1081)
+	if res.Target.Port() != 1081 {
+		t.Fatalf("Target.Port() = %d, want 1081", res.Target.Port())
 	}
 }

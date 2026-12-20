@@ -8,17 +8,18 @@ import (
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
 // entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // TestStormDNSResult_KeyAndType checks storm dns result key and type.
 func TestStormDNSResult_KeyAndType(t *testing.T) {
-	r := StormDNSResult{Entry: entryOf(netip.MustParseAddr("1.2.3.4"))}
+	r := StormDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("1.2.3.4"))}}
 
 	if got := r.Key(); got != "1.2.3.4/32:0:" {
 		t.Errorf("Key() = %q, want 1.2.3.4/32:0:", got)
@@ -30,12 +31,12 @@ func TestStormDNSResult_KeyAndType(t *testing.T) {
 
 // TestStormDNSResult_Equal checks storm dns result equal.
 func TestStormDNSResult_Equal(t *testing.T) {
-	base := StormDNSResult{Entry: entryOf(netip.MustParseAddr("8.8.8.8"))}
+	base := StormDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("8.8.8.8"))}}
 
-	if !base.Equal(StormDNSResult{Entry: entryOf(netip.MustParseAddr("8.8.8.8")), Latency: time.Second}) {
+	if !base.Equal(StormDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("8.8.8.8")), Latency: time.Second}}) {
 		t.Error("same IP should be equal")
 	}
-	if base.Equal(StormDNSResult{Entry: entryOf(netip.MustParseAddr("1.1.1.1"))}) {
+	if base.Equal(StormDNSResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("1.1.1.1"))}}) {
 		t.Error("different IP should not be equal")
 	}
 }
@@ -43,14 +44,17 @@ func TestStormDNSResult_Equal(t *testing.T) {
 // TestStormDNSResult_ToRecord checks storm dns result to record.
 func TestStormDNSResult_ToRecord(t *testing.T) {
 	r := StormDNSResult{
-		Entry:     entryOf(netip.MustParseAddr("2001:db8::1")),
-		Latency:   1500 * time.Millisecond,
-		Port:      20110,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("2001:db8::1")).WithPort(20110),
+
+			Latency: 1500 * time.Millisecond,
+		},
 		QueryType: "rotate",
 		Enc:       dns.EncChaCha20,
 	}
 
-	want := []string{"2001:db8::1/128", "0", "", "1", "1.50s", "20110", "ROTATE", "ChaCha20"}
+	want := []string{"2001:db8::1/128", "20110", "", "1", "1.50s", "ROTATE", "ChaCha20"}
 
 	if got := r.ToRecord(); !reflect.DeepEqual(got, want) {
 		t.Errorf("ToRecord() = %#v, want %#v", got, want)
@@ -109,22 +113,28 @@ func TestParseStormDNSResult(t *testing.T) {
 	}{
 		{
 			name:   "full record",
-			record: []string{ip, "0", "", "1", "250ms", "20110", "CNAME", "AES-128-GCM"},
+			record: []string{ip, "20110", "", "1", "250ms", "CNAME", "AES-128-GCM"},
 			want: StormDNSResult{
-				Entry:     entryOf(netip.MustParseAddr("1.2.3.4")),
-				Latency:   250 * time.Millisecond,
-				Port:      20110,
+				BaseResult: probe.BaseResult{
+
+					Target: entryOf(netip.MustParseAddr("1.2.3.4")).WithPort(20110),
+
+					Latency: 250 * time.Millisecond,
+				},
 				QueryType: "CNAME",
 				Enc:       dns.EncAES128GCM,
 			},
 		},
 		{
 			name:   "query",
-			record: []string{ip, "0", "", "1", "250ms", "1234", "NS", "XOR"},
+			record: []string{ip, "1234", "", "1", "250ms", "NS", "XOR"},
 			want: StormDNSResult{
-				Entry:     entryOf(netip.MustParseAddr("1.2.3.4")),
-				Latency:   250 * time.Millisecond,
-				Port:      1234,
+				BaseResult: probe.BaseResult{
+
+					Target: entryOf(netip.MustParseAddr("1.2.3.4")).WithPort(1234),
+
+					Latency: 250 * time.Millisecond,
+				},
 				QueryType: "NS",
 				Enc:       dns.EncXOR,
 			},
@@ -141,24 +151,18 @@ func TestParseStormDNSResult(t *testing.T) {
 		},
 		{
 			name:    "bad ip",
-			record:  []string{"not-an-ip", "0", "", "1", "250ms", "1234", "TXT", "XOR"},
+			record:  []string{"not-an-ip", "0", "", "1", "250ms", "TXT", "XOR"},
 			wantErr: true,
 		},
 		{
 			name:    "bad latency",
-			record:  []string{ip, "0", "", "1", "soon", "1234", "TXT", "XOR"},
+			record:  []string{ip, "0", "", "1", "soon", "TXT", "XOR"},
 			wantErr: true,
 		},
 		{
-			name:   "bad port defaults to zero",
-			record: []string{ip, "0", "", "1", "250ms", "port", "TXT", "XOR"},
-			want: StormDNSResult{
-				Entry:     entryOf(netip.MustParseAddr("1.2.3.4")),
-				Latency:   250 * time.Millisecond,
-				Port:      0,
-				QueryType: "TXT",
-				Enc:       dns.EncXOR,
-			},
+			name:    "bad port",
+			record:  []string{ip, "port", "", "1", "250ms", "TXT", "XOR"},
+			wantErr: true,
 		},
 	}
 
@@ -187,8 +191,12 @@ func TestParseStormDNSResult(t *testing.T) {
 // TestStormDNSResult_ParseRoundTrip checks storm dns result parse round trip.
 func TestStormDNSResult_ParseRoundTrip(t *testing.T) {
 	original := StormDNSResult{
-		Entry:     entryOf(netip.MustParseAddr("5.6.7.8")),
-		Latency:   321 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("5.6.7.8")).WithPort(20100),
+
+			Latency: 321 * time.Millisecond,
+		},
 		QueryType: "ROTATE",
 		Enc:       dns.EncAES256GCM,
 	}

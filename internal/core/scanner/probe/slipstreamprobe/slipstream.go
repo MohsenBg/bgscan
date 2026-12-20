@@ -34,9 +34,9 @@ type SlipstreamProbe struct {
 }
 
 // Input implements [probe.Probe].
-// Input returns target.KindIP, the only target kind Run accepts.
-func (s *SlipstreamProbe) Input() target.Kind {
-	return target.KindIP
+// Kinds returns AcceptIP: Slipstream needs an address, never a domain.
+func (s *SlipstreamProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP
 }
 
 // Option sets one field of a SlipstreamProbe during construction.
@@ -146,7 +146,7 @@ func NewSlipstreamProbe(
 		p.socksService = socks.NewService()
 	}
 	if p.speedtestSvc == nil {
-		p.speedtestSvc = speedtest.NewService()
+		p.speedtestSvc = speedtest.NewService(speedtest.Options{})
 	}
 
 	return p, nil
@@ -162,15 +162,15 @@ func (s *SlipstreamProbe) Init(ctx context.Context) error {
 	return nil
 }
 
-// Run opens a Slipstream tunnel to the entry's address (via the embedded
+// Run opens a Slipstream tunnel to the target's address (via the embedded
 // libslipstream library) and verifies connectivity through its local proxy
 // listener, retrying failed attempts up to the configured tries.
 //
-// Domain targets are refused: a probe needs an address, and nothing resolves
-// names yet.
-func (s *SlipstreamProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	if entry.Kind != target.KindIP {
-		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, entry.Domain)
+// Unresolved domain targets are refused: the probe needs an address. A
+// resolved domain carries its address and is accepted.
+func (s *SlipstreamProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	if !t.Addr().IsValid() {
+		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, t.Domain())
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -194,7 +194,7 @@ func (s *SlipstreamProbe) Run(ctx context.Context, entry target.Entry) (result.R
 
 	for attempt := 0; attempt < tries; attempt++ {
 		var res result.Result
-		if res, err = s.runOnce(ctx, entry, localPort); err == nil {
+		if res, err = s.runOnce(ctx, t, localPort); err == nil {
 			return res, nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -205,8 +205,8 @@ func (s *SlipstreamProbe) Run(ctx context.Context, entry target.Entry) (result.R
 	return nil, probe.NormalizeErr(err)
 }
 
-func (s *SlipstreamProbe) runOnce(ctx context.Context, entry target.Entry, localPort uint16) (result.Result, error) {
-	ip := entry.IP.Addr()
+func (s *SlipstreamProbe) runOnce(ctx context.Context, t target.Target, localPort uint16) (result.Result, error) {
+	ip := t.Addr()
 
 	client, err := s.slipstreamSvc.RunTunnel(ctx, s.config, ip, localPort, uint16(s.timeout.Seconds()))
 	if err != nil {
@@ -233,20 +233,26 @@ func (s *SlipstreamProbe) runOnce(ctx context.Context, entry target.Entry, local
 	}
 
 	// Use speedtest to measure latency through the tunnel.
-	latency, err := s.speedtestSvc.MeasureLatency(ctx, speedtest.LatencyConfig{
-		Timeout:     s.timeout,
-		MaxLatency:  s.timeout,
-		DialContext: dialContext,
-		URL:         speedtest.GoogleGenerate204HTTP,
+	sess, err := s.speedtestSvc.Open(speedtest.SessionConfig{DialContext: dialContext})
+	if err != nil {
+		return nil, fmt.Errorf("open speedtest session: %w", err)
+	}
+	defer sess.Close()
+
+	latency, err := sess.MeasureLatency(ctx, speedtest.LatencyConfig{
+		Timeout:    s.timeout,
+		MaxLatency: s.timeout,
+		URL:        speedtest.GoogleGenerate204HTTP,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("measure latency: %w", err)
 	}
 
 	return SlipstreamResult{
-		Entry:             entry,
-		Latency:           latency.RTT,
-		Port:              localPort,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(s.config.ResolverPort),
+			Latency: latency.RTT,
+		},
 		AuthMethod:        s.config.AuthMethod,
 		ResolverProxyType: s.config.ProxyType,
 	}, nil

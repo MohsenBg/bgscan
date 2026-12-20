@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
-// entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+// entryOf wraps an address in the single-address probe target.
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // mustParseIP parses an IP address string, failing the test if invalid.
@@ -48,7 +49,7 @@ func TestSlipstreamResultKey(t *testing.T) {
 	t.Parallel()
 
 	r := SlipstreamResult{
-		Entry: entryOf(mustParseIP(t, "192.0.2.10")),
+		BaseResult: probe.BaseResult{Target: entryOf(mustParseIP(t, "192.0.2.10"))},
 	}
 
 	if got := r.Key(); got != "192.0.2.10/32:0:" {
@@ -71,9 +72,9 @@ func TestSlipstreamResultKeyType(t *testing.T) {
 func TestSlipstreamResultEqual(t *testing.T) {
 	t.Parallel()
 
-	r1 := SlipstreamResult{Entry: entryOf(mustParseIP(t, "198.51.100.1"))}
-	r2 := SlipstreamResult{Entry: entryOf(mustParseIP(t, "198.51.100.1"))}
-	r3 := SlipstreamResult{Entry: entryOf(mustParseIP(t, "198.51.100.2"))}
+	r1 := SlipstreamResult{BaseResult: probe.BaseResult{Target: entryOf(mustParseIP(t, "198.51.100.1"))}}
+	r2 := SlipstreamResult{BaseResult: probe.BaseResult{Target: entryOf(mustParseIP(t, "198.51.100.1"))}}
+	r3 := SlipstreamResult{BaseResult: probe.BaseResult{Target: entryOf(mustParseIP(t, "198.51.100.2"))}}
 
 	if !r1.Equal(r2) {
 		t.Fatal("Equal() = false, want true for same IP")
@@ -89,13 +90,16 @@ func TestSlipstreamResultToRecord(t *testing.T) {
 	t.Parallel()
 
 	r := SlipstreamResult{
-		Entry:   entryOf(mustParseIP(t, "203.0.113.5")),
-		Latency: 25 * time.Millisecond,
-		Port:    1080,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(mustParseIP(t, "203.0.113.5")).WithPort(1080),
+
+			Latency: 25 * time.Millisecond,
+		},
 	}
 
 	got := r.ToRecord()
-	want := []string{"203.0.113.5/32", "0", "", "1", "25.00ms", "1080", "", ""}
+	want := []string{"203.0.113.5/32", "1080", "", "1", "25.00ms", "", ""}
 
 	if len(got) != len(want) {
 		t.Fatalf("len(ToRecord()) = %d, want %d", len(got), len(want))
@@ -120,28 +124,28 @@ func TestSlipstreamResultScore(t *testing.T) {
 		{
 			name: "1ms",
 			in: SlipstreamResult{
-				Latency: 1 * time.Millisecond,
+				BaseResult: probe.BaseResult{Latency: 1 * time.Millisecond},
 			},
 			want: 1000,
 		},
 		{
 			name: "10ms",
 			in: SlipstreamResult{
-				Latency: 10 * time.Millisecond,
+				BaseResult: probe.BaseResult{Latency: 10 * time.Millisecond},
 			},
 			want: 100,
 		},
 		{
 			name: "sub-millisecond clamped to 1ms",
 			in: SlipstreamResult{
-				Latency: 500 * time.Microsecond,
+				BaseResult: probe.BaseResult{Latency: 500 * time.Microsecond},
 			},
 			want: 1000,
 		},
 		{
 			name: "zero clamped to 1ms",
 			in: SlipstreamResult{
-				Latency: 0,
+				BaseResult: probe.BaseResult{Latency: 0},
 			},
 			want: 1000,
 		},
@@ -173,11 +177,14 @@ func TestParseSlipstreamResult(t *testing.T) {
 	}{
 		{
 			name:   "valid full record",
-			record: []string{"192.0.2.1/32", "0", "", "1", "25ms", "1080", "none", "socks"},
+			record: []string{"192.0.2.1/32", "1080", "", "1", "25ms", "none", "socks"},
 			want: SlipstreamResult{
-				Entry:             entryOf(mustParseIP(t, "192.0.2.1")),
-				Latency:           25 * time.Millisecond,
-				Port:              1080,
+				BaseResult: probe.BaseResult{
+
+					Target: entryOf(mustParseIP(t, "192.0.2.1")).WithPort(1080),
+
+					Latency: 25 * time.Millisecond,
+				},
 				AuthMethod:        dns.AuthNone,
 				ResolverProxyType: dns.ResolverProxySOCKS,
 			},
@@ -194,35 +201,18 @@ func TestParseSlipstreamResult(t *testing.T) {
 		},
 		{
 			name:      "invalid ip",
-			record:    []string{"not-an-ip", "0", "", "1", "10ms", "1080", "none", "socks"},
+			record:    []string{"not-an-ip", "0", "", "1", "10ms", "none", "socks"},
 			wantError: true,
 		},
 		{
 			name:      "invalid latency",
-			record:    []string{"192.0.2.5/32", "0", "", "1", "bad-duration", "1080", "none", "socks"},
+			record:    []string{"192.0.2.5/32", "0", "", "1", "bad-duration", "none", "socks"},
 			wantError: true,
 		},
 		{
-			name:   "invalid port defaults to zero",
-			record: []string{"192.0.2.6/32", "0", "", "1", "10ms", "bad-port", "none", "socks"},
-			want: SlipstreamResult{
-				Entry:             entryOf(mustParseIP(t, "192.0.2.6")),
-				Latency:           10 * time.Millisecond,
-				Port:              0,
-				AuthMethod:        dns.AuthNone,
-				ResolverProxyType: dns.ResolverProxySOCKS,
-			},
-		},
-		{
-			name:   "negative port defaults to zero",
-			record: []string{"192.0.2.7/32", "0", "", "1", "10ms", "-1", "none", "socks"},
-			want: SlipstreamResult{
-				Entry:             entryOf(mustParseIP(t, "192.0.2.7")),
-				Latency:           10 * time.Millisecond,
-				Port:              0,
-				AuthMethod:        dns.AuthNone,
-				ResolverProxyType: dns.ResolverProxySOCKS,
-			},
+			name:      "invalid target port",
+			record:    []string{"192.0.2.6/32", "bad-port", "", "1", "10ms", "none", "socks"},
+			wantError: true,
 		},
 	}
 
@@ -248,14 +238,14 @@ func TestParseSlipstreamResult(t *testing.T) {
 				t.Fatalf("parseSlipstreamResult() type = %T, want SlipstreamResult", got)
 			}
 
-			if res.Entry.IP.Addr() != tt.want.Entry.IP.Addr() {
-				t.Fatalf("IP = %v, want %v", res.Entry.IP.Addr(), tt.want.Entry.IP.Addr())
+			if res.Target.Addr() != tt.want.Target.Addr() {
+				t.Fatalf("IP = %v, want %v", res.Target.Addr(), tt.want.Target.Addr())
+			}
+			if res.Target.Port() != tt.want.Target.Port() {
+				t.Fatalf("Target.Port() = %d, want %d", res.Target.Port(), tt.want.Target.Port())
 			}
 			if res.Latency != tt.want.Latency {
 				t.Fatalf("Latency = %v, want %v", res.Latency, tt.want.Latency)
-			}
-			if res.Port != tt.want.Port {
-				t.Fatalf("Port = %d, want %d", res.Port, tt.want.Port)
 			}
 			if res.AuthMethod != tt.want.AuthMethod {
 				t.Fatalf("AuthMethod = %q, want %q", res.AuthMethod, tt.want.AuthMethod)

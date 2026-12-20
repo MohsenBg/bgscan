@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
 // entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // TestSchemaValidate covers the schema validate scenario.
@@ -35,8 +36,12 @@ func TestSchemaValidate(t *testing.T) {
 func TestTheFeedResult_Methods(t *testing.T) {
 	ip := netip.MustParseAddr("2.2.2.2")
 	r := TheFeedResult{
-		Entry:     entryOf(ip),
-		Latency:   42 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(ip),
+
+			Latency: 42 * time.Millisecond,
+		},
 		Domain:    "t.example.com",
 		QueryMode: "single",
 	}
@@ -49,11 +54,11 @@ func TestTheFeedResult_Methods(t *testing.T) {
 		t.Errorf("KeyType() = %v, want %v", r.KeyType(), target.KindIP)
 	}
 
-	if !r.Equal(TheFeedResult{Entry: entryOf(ip)}) {
+	if !r.Equal(TheFeedResult{BaseResult: probe.BaseResult{Target: entryOf(ip)}}) {
 		t.Error("Equal() = false for same IP, want true")
 	}
 
-	if r.Equal(TheFeedResult{Entry: entryOf(netip.MustParseAddr("1.1.1.1"))}) {
+	if r.Equal(TheFeedResult{BaseResult: probe.BaseResult{Target: entryOf(netip.MustParseAddr("1.1.1.1"))}}) {
 		t.Error("Equal() = true for different IP, want false")
 	}
 
@@ -111,14 +116,18 @@ func TestParseTheFeedResult(t *testing.T) {
 	}
 
 	want := TheFeedResult{
-		Entry:     entryOf(netip.MustParseAddr("2.2.2.2")),
-		Latency:   42 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("2.2.2.2")),
+
+			Latency: 42 * time.Millisecond,
+		},
 		Domain:    "t.example.com",
 		QueryMode: "single",
 	}
 
-	if got.Entry.IP.Addr() != want.Entry.IP.Addr() {
-		t.Errorf("IP = %v, want %v", got.Entry.IP.Addr(), want.Entry.IP.Addr())
+	if got.Target.Addr() != want.Target.Addr() {
+		t.Errorf("IP = %v, want %v", got.Target.Addr(), want.Target.Addr())
 	}
 	if got.Latency != want.Latency {
 		t.Errorf("Latency = %v, want %v", got.Latency, want.Latency)
@@ -169,8 +178,12 @@ func TestParseTheFeedResult_BadLatency(t *testing.T) {
 // TestTheFeedResult_RoundTrip covers the the feed result round trip scenario.
 func TestTheFeedResult_RoundTrip(t *testing.T) {
 	want := TheFeedResult{
-		Entry:     entryOf(netip.MustParseAddr("9.9.9.9")),
-		Latency:   123 * time.Millisecond,
+		BaseResult: probe.BaseResult{
+
+			Target: entryOf(netip.MustParseAddr("9.9.9.9")),
+
+			Latency: 123 * time.Millisecond,
+		},
 		Domain:    "feed.example.com",
 		QueryMode: "double",
 	}

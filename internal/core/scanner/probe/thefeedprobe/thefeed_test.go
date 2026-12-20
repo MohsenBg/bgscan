@@ -211,8 +211,8 @@ func TestRun_Success(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected TheFeedResult, got %T", res)
 	}
-	if got.Entry.IP.Addr() != netip.MustParseAddr("2.2.2.2") {
-		t.Errorf("IP = %v, want 2.2.2.2", got.Entry.IP.Addr())
+	if got.Target.Addr() != netip.MustParseAddr("2.2.2.2") {
+		t.Errorf("IP = %v, want 2.2.2.2", got.Target.Addr())
 	}
 	if got.Domain != cfg.Domain {
 		t.Errorf("Domain = %q, want %q", got.Domain, cfg.Domain)

@@ -120,6 +120,10 @@ type fakeSpeedtestService struct {
 	latencyRTT    time.Duration
 }
 
+func (s *fakeSpeedtestService) Open(speedtest.SessionConfig) (speedtest.Session, error) {
+	return s, nil
+}
+
 func (s *fakeSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
 	s.latencyCalled = true
 	if s.latencyErr != nil {
@@ -128,13 +132,15 @@ func (s *fakeSpeedtestService) MeasureLatency(ctx context.Context, cfg speedtest
 	return speedtest.LatencyResult{RTT: s.latencyRTT, MaxLatency: cfg.MaxLatency}, nil
 }
 
-func (s *fakeSpeedtestService) MeasureDownloadSpeed(ctx context.Context, cfg speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
+func (s *fakeSpeedtestService) MeasureDownload(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
 
-func (s *fakeSpeedtestService) MeasureUploadSpeed(ctx context.Context, cfg speedtest.UploadConfig) (speedtest.SpeedResult, error) {
+func (s *fakeSpeedtestService) MeasureUpload(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
 	return speedtest.SpeedResult{}, nil
 }
+
+func (s *fakeSpeedtestService) Close() {}
 
 func validConfig() dns.SlipstreamConfig {
 	return dns.SlipstreamConfig{
@@ -373,7 +379,7 @@ func TestRunSuccess(t *testing.T) {
 		t.Fatalf("result type = %T, want SlipstreamResult", result)
 	}
 
-	if got.Entry.IP.Addr() != testIP() || got.Port != 9000 {
+	if got.Target.Addr() != testIP() || got.Target.Port() != validConfig().ResolverPort {
 		t.Fatalf("unexpected result: %#v", got)
 	}
 

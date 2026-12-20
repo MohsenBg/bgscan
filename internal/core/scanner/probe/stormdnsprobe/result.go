@@ -3,11 +3,11 @@ package stormdnsprobe
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/dns"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
@@ -34,77 +34,45 @@ var Schema = result.ResultSchema{
 // Latency measures only the proxy validation phase, excluding tunnel
 // startup overhead, to reflect sustained tunnel performance.
 type StormDNSResult struct {
-	Entry     target.Entry // The row that produced this result.
-	Latency   time.Duration
-	Port      uint16
+	probe.BaseResult
 	QueryType string        // Tunnel DNS query type: TXT, NS, CNAME or ROTATE.
 	Enc       dns.EncMethod // Data encryption method of the tunnel.
 }
-
-// Key returns the identity of the probed target with probe index prefix.
-func (r StormDNSResult) Key() string { return r.Entry.Key() }
 
 // KeyType returns target.KindIP, the only kind Run accepts.
 func (r StormDNSResult) KeyType() target.Kind {
 	return target.KindIP
 }
 
-// Host returns the target's dialable host, for display.
-func (r StormDNSResult) Host() string { return r.Entry.Host() }
-
-// Equal reports whether r and rs point at the same target.
-func (r StormDNSResult) Equal(rs result.Result) bool {
-	return r.Key() == rs.Key()
-}
-
 // ToRecord converts the result into a slice of strings for storage.
-// The target comes first, in value, port, path, enable form; the
+// The target comes first, in value, port, uri, enable form; the
 // measurements follow.
 func (r StormDNSResult) ToRecord() []string {
-	return append(r.Entry.EncodeCSV(),
+	return append(r.Target.EncodeCSV(),
 		result.FormatDuration(r.Latency),
-		fmt.Sprintf("%d", r.Port),
 		normalizeQueryType(r.QueryType),
 		r.Enc.String(),
 	)
 }
 
-// Score rates lower latency higher; sub-millisecond values clamp to 1ms to
-// avoid dividing by zero.
-func (r StormDNSResult) Score() float64 {
-	return 1000 / float64(max(1, r.Latency.Milliseconds()))
-}
-
 func parseStormDNSResult(record []string) (result.Result, error) {
-	const entryFields = 4
-	const resultFields = 4
-
-	if len(record) < entryFields+resultFields {
-		return nil, fmt.Errorf(
-			"invalid StormDNS result record: expected at least %d fields, got %d",
-			entryFields+resultFields,
-			len(record),
-		)
-	}
-
-	entry, err := target.ParseRecord(record[:entryFields])
+	t, fields, err := probe.SplitResultRecord(record, Name, 3)
 	if err != nil {
-		return nil, fmt.Errorf("parse target: %w", err)
+		return nil, err
 	}
 
-	latencyRaw, portRaw, queryRaw, encRaw := record[entryFields], record[entryFields+1], record[entryFields+2], record[entryFields+3]
+	latencyRaw, queryRaw, encRaw := fields[0], fields[1], fields[2]
 
 	latency, err := time.ParseDuration(latencyRaw)
 	if err != nil {
 		return nil, fmt.Errorf("parse latency: %w", err)
 	}
 
-	port, _ := strconv.ParseUint(portRaw, 10, 16)
-
 	return StormDNSResult{
-		Entry:     entry,
-		Latency:   latency,
-		Port:      uint16(port),
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: latency,
+		},
 		QueryType: normalizeQueryType(queryRaw),
 		Enc:       dns.ParseEncMethod(encRaw),
 	}, nil

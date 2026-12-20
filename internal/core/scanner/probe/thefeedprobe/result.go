@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/result"
-	"github.com/MohsenBg/bgscan/internal/core/target"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 )
 
 const Name = "TheFeed"
@@ -23,63 +23,29 @@ var Schema = result.ResultSchema{
 // Latency measures only the DNS exchange: from the query send until the
 // encrypted TXT response is decrypted successfully.
 type TheFeedResult struct {
-	Entry     target.Entry // The row that produced this result.
-	Latency   time.Duration
+	probe.BaseResult
 	Domain    string
 	QueryMode string
 }
 
-// Key returns the identity of the probed target with probe index prefix.
-func (r TheFeedResult) Key() string { return r.Entry.Key() }
-
-// KeyType returns the kind of the probed target.
-func (r TheFeedResult) KeyType() target.Kind {
-	return r.Entry.Kind
-}
-
-// Host returns the target's dialable host, for display.
-func (r TheFeedResult) Host() string { return r.Entry.Host() }
-
-// Equal reports whether rs has the same key as r.
-func (r TheFeedResult) Equal(rs result.Result) bool {
-	return r.Key() == rs.Key()
-}
-
 // ToRecord converts the TheFeedResult into a slice of strings for serialization.
-// The target comes first, in value,port,path,enable form; the measurements
+// The target comes first, in value,port,uri,enable form; the measurements
 // follow.
 func (r TheFeedResult) ToRecord() []string {
-	return append(r.Entry.EncodeCSV(),
+	return append(r.Target.EncodeCSV(),
 		result.FormatDuration(r.Latency),
 		r.Domain,
 		r.QueryMode,
 	)
 }
 
-// Score rates lower latency higher; sub-millisecond values clamp to 1ms to
-// avoid dividing by zero.
-func (r TheFeedResult) Score() float64 {
-	return 1000 / float64(max(1, r.Latency.Milliseconds()))
-}
-
 func parseTheFeedResult(record []string) (result.Result, error) {
-	const entryFields = 4
-	const resultFields = 3
-
-	if len(record) < entryFields+resultFields {
-		return nil, fmt.Errorf(
-			"invalid TheFeed result record: expected at least %d fields, got %d",
-			entryFields+resultFields,
-			len(record),
-		)
-	}
-
-	entry, err := target.ParseRecord(record[:entryFields])
+	t, fields, err := probe.SplitResultRecord(record, Name, 3)
 	if err != nil {
-		return nil, fmt.Errorf("parse target: %w", err)
+		return nil, err
 	}
 
-	latencyRaw, domain, mode := record[entryFields], record[entryFields+1], record[entryFields+2]
+	latencyRaw, domain, mode := fields[0], fields[1], fields[2]
 
 	latency, err := time.ParseDuration(latencyRaw)
 	if err != nil {
@@ -87,8 +53,10 @@ func parseTheFeedResult(record []string) (result.Result, error) {
 	}
 
 	return TheFeedResult{
-		Entry:     entry,
-		Latency:   latency,
+		BaseResult: probe.BaseResult{
+			Target:  t,
+			Latency: latency,
+		},
 		Domain:    domain,
 		QueryMode: mode,
 	}, nil

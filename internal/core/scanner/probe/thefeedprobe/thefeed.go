@@ -23,9 +23,9 @@ type TheFeedProbe struct {
 	tries      int
 }
 
-// Input implements [probe.Probe].
-func (p *TheFeedProbe) Input() target.Kind {
-	return target.KindIP
+// Kinds returns AcceptIP: TheFeed needs an address, never a domain.
+func (p *TheFeedProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP
 }
 
 // Option configures a TheFeedProbe.
@@ -102,9 +102,9 @@ func (p *TheFeedProbe) Init(context.Context) error {
 //
 // Domain targets are refused: a probe needs an address, and nothing resolves
 // names yet.
-func (p *TheFeedProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	if entry.Kind != target.KindIP {
-		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, entry.Domain)
+func (p *TheFeedProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	if !t.Addr().IsValid() {
+		return nil, fmt.Errorf("%w: %s", probe.ErrDomainTarget, t.Domain())
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -119,7 +119,7 @@ func (p *TheFeedProbe) Run(ctx context.Context, entry target.Entry) (result.Resu
 	var err error
 	for attempt := 0; attempt < tries; attempt++ {
 		var res result.Result
-		if res, err = p.runOnce(ctx, entry); err == nil {
+		if res, err = p.runOnce(ctx, t); err == nil {
 			return res, nil
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -130,13 +130,13 @@ func (p *TheFeedProbe) Run(ctx context.Context, entry target.Entry) (result.Resu
 	return nil, probe.NormalizeErr(err)
 }
 
-func (p *TheFeedProbe) runOnce(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (p *TheFeedProbe) runOnce(ctx context.Context, t target.Target) (result.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	start := time.Now()
-	err := p.thefeedSvc.RunTunnel(ctx, p.config, entry.IP.Addr(), p.timeout)
+	err := p.thefeedSvc.RunTunnel(ctx, p.config, t.Addr(), p.timeout)
 	latency := time.Since(start)
 
 	if err != nil {
@@ -144,8 +144,10 @@ func (p *TheFeedProbe) runOnce(ctx context.Context, entry target.Entry) (result.
 	}
 
 	return TheFeedResult{
-		Entry:     entry,
-		Latency:   latency,
+		BaseResult: probe.BaseResult{
+			Target:  t.WithPort(p.config.ResolverPort),
+			Latency: latency,
+		},
 		Domain:    p.config.Domain,
 		QueryMode: p.config.QueryMode,
 	}, nil

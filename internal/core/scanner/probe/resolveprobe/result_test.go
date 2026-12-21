@@ -5,12 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/target"
 )
 
-// entryOf wraps an address in the single-address row a probe now receives.
-func entryOf(addr netip.Addr) target.Entry {
-	return target.NewEnabled(netip.PrefixFrom(addr, addr.BitLen()))
+// entryOf wraps an address in the single-address probe target.
+func entryOf(addr netip.Addr) target.Target {
+	return target.NewIPTarget(addr, 0, "")
 }
 
 // mustAddr parses an IP address string, failing the test if invalid.
@@ -47,7 +48,7 @@ func TestResolverResultKey(t *testing.T) {
 	t.Parallel()
 
 	r := ResolverResult{
-		Entry: entryOf(mustAddr(t, "192.0.2.10")),
+		BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "192.0.2.10"))},
 	}
 
 	if got := r.Key(); got != "192.0.2.10/32:0:" {
@@ -70,9 +71,9 @@ func TestResolverResultKeyType(t *testing.T) {
 func TestResolverResultEqual(t *testing.T) {
 	t.Parallel()
 
-	r1 := ResolverResult{Entry: entryOf(mustAddr(t, "198.51.100.7"))}
-	r2 := ResolverResult{Entry: entryOf(mustAddr(t, "198.51.100.7"))}
-	r3 := ResolverResult{Entry: entryOf(mustAddr(t, "198.51.100.8"))}
+	r1 := ResolverResult{BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "198.51.100.7"))}}
+	r2 := ResolverResult{BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "198.51.100.7"))}}
+	r3 := ResolverResult{BaseResult: probe.BaseResult{Target: entryOf(mustAddr(t, "198.51.100.8"))}}
 
 	if !r1.Equal(r2) {
 		t.Fatal("Equal() = false, want true for same IP")
@@ -95,8 +96,10 @@ func TestResolverResultToRecord(t *testing.T) {
 		{
 			name: "dpi passed",
 			in: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "203.0.113.1")),
-				Latency:    25 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "203.0.113.1")),
+					Latency: 25 * time.Millisecond,
+				},
 				RecordType: "A",
 				Tries:      3,
 				Rcode:      0,
@@ -107,8 +110,10 @@ func TestResolverResultToRecord(t *testing.T) {
 		{
 			name: "dpi skipped",
 			in: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "203.0.113.2")),
-				Latency:    40 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "203.0.113.2")),
+					Latency: 40 * time.Millisecond,
+				},
 				RecordType: "AAAA",
 				Tries:      1,
 				Rcode:      3,
@@ -149,28 +154,28 @@ func TestResolverResultScore(t *testing.T) {
 		{
 			name: "1ms",
 			in: ResolverResult{
-				Latency: 1 * time.Millisecond,
+				BaseResult: probe.BaseResult{Latency: 1 * time.Millisecond},
 			},
 			want: 1000,
 		},
 		{
 			name: "10ms",
 			in: ResolverResult{
-				Latency: 10 * time.Millisecond,
+				BaseResult: probe.BaseResult{Latency: 10 * time.Millisecond},
 			},
 			want: 100,
 		},
 		{
 			name: "sub-millisecond clamped to 1ms",
 			in: ResolverResult{
-				Latency: 500 * time.Microsecond,
+				BaseResult: probe.BaseResult{Latency: 500 * time.Microsecond},
 			},
 			want: 1000,
 		},
 		{
 			name: "zero clamped to 1ms",
 			in: ResolverResult{
-				Latency: 0,
+				BaseResult: probe.BaseResult{Latency: 0},
 			},
 			want: 1000,
 		},
@@ -203,8 +208,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "valid full record dpi passed",
 			record: []string{"192.0.2.1/32", "0", "", "1", "25ms", "A", "3", "0", "passed"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.1")),
-				Latency:    25 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.1")),
+					Latency: 25 * time.Millisecond,
+				},
 				RecordType: "A",
 				Tries:      3,
 				Rcode:      0,
@@ -215,8 +222,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "valid full record dpi skipped",
 			record: []string{"192.0.2.2/32", "0", "", "1", "40ms", "AAAA", "2", "3", "skipped"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.2")),
-				Latency:    40 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.2")),
+					Latency: 40 * time.Millisecond,
+				},
 				RecordType: "AAAA",
 				Tries:      2,
 				Rcode:      3,
@@ -232,8 +241,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "latency rounded to nearest millisecond",
 			record: []string{"192.0.2.4/32", "0", "", "1", "1500us", "A", "1", "0", "passed"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.4")),
-				Latency:    2 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.4")),
+					Latency: 2 * time.Millisecond,
+				},
 				RecordType: "A",
 				Tries:      1,
 				Rcode:      0,
@@ -244,8 +255,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "latency minimum one millisecond",
 			record: []string{"192.0.2.5/32", "0", "", "1", "100us", "TXT", "1", "0", "skipped"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.5")),
-				Latency:    1 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.5")),
+					Latency: 1 * time.Millisecond,
+				},
 				RecordType: "TXT",
 				Tries:      1,
 				Rcode:      0,
@@ -256,8 +269,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "tries zero coerced to one",
 			record: []string{"192.0.2.6/32", "0", "", "1", "18ms", "MX", "0", "2", "passed"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.6")),
-				Latency:    18 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.6")),
+					Latency: 18 * time.Millisecond,
+				},
 				RecordType: "MX",
 				Tries:      1,
 				Rcode:      2,
@@ -293,8 +308,10 @@ func TestParseResolverResult(t *testing.T) {
 			name:   "unknown dpi string treated as false",
 			record: []string{"192.0.2.11/32", "0", "", "1", "11ms", "AAAA", "1", "0", "unknown"},
 			want: ResolverResult{
-				Entry:      entryOf(mustAddr(t, "192.0.2.11")),
-				Latency:    11 * time.Millisecond,
+				BaseResult: probe.BaseResult{
+					Target:  entryOf(mustAddr(t, "192.0.2.11")),
+					Latency: 11 * time.Millisecond,
+				},
 				RecordType: "AAAA",
 				Tries:      1,
 				Rcode:      0,
@@ -325,8 +342,8 @@ func TestParseResolverResult(t *testing.T) {
 				t.Fatalf("parseResolverResult() type = %T, want ResolverResult", got)
 			}
 
-			if res.Entry.IP.Addr() != tt.want.Entry.IP.Addr() {
-				t.Fatalf("IP = %v, want %v", res.Entry.IP.Addr(), tt.want.Entry.IP.Addr())
+			if res.Target.Addr() != tt.want.Target.Addr() {
+				t.Fatalf("IP = %v, want %v", res.Target.Addr(), tt.want.Target.Addr())
 			}
 			if res.Latency != tt.want.Latency {
 				t.Fatalf("Latency = %v, want %v", res.Latency, tt.want.Latency)

@@ -104,8 +104,8 @@ func TestRun_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	r := res.(ResolverResult)
-	if r.Entry.IP.Addr() != testIP {
-		t.Errorf("IP = %v, want %v", r.Entry.IP.Addr(), testIP)
+	if r.Target.Addr() != testIP {
+		t.Errorf("IP = %v, want %v", r.Target.Addr(), testIP)
 	}
 	if r.RecordType != "A" {
 		t.Errorf("RecordType = %q, want A", r.RecordType)

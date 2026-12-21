@@ -74,9 +74,10 @@ type ResolverProbe struct {
 	resolver dns.Resolver
 }
 
-// Input implements [probe.Probe].
-func (r *ResolverProbe) Input() target.Kind {
-	return target.KindHost
+// Kinds returns AcceptIP | AcceptDomain: a resolver may be an address or a
+// hostname that resolves to one.
+func (r *ResolverProbe) Kinds() probe.Kindset {
+	return probe.AcceptIP | probe.AcceptDomain
 }
 
 // NewResolverProbe returns a probe that mutates req to ensure Tries and
@@ -116,12 +117,12 @@ func (r *ResolverProbe) Close() error {
 	return nil
 }
 
-// Run validates the resolver at the entry's host, with an optional DPI
+// Run validates the resolver at the target's host, with an optional DPI
 // honesty check first. It returns a ResolverResult for the first check
 // type that gets an accepted response code, and returns
 // probe.ErrBadResponse when no check type gets one.
-func (r *ResolverProbe) Run(ctx context.Context, entry target.Entry) (result.Result, error) {
-	resolver := entry.Host()
+func (r *ResolverProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
+	resolver := t.HostName()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -133,7 +134,7 @@ func (r *ResolverProbe) Run(ctx context.Context, entry target.Entry) (result.Res
 		}
 	}
 
-	res, err := r.executeNormalProbe(ctx, entry)
+	res, err := r.executeNormalProbe(ctx, t)
 	if err != nil {
 		return nil, probe.NormalizeErr(err)
 	}
@@ -185,9 +186,9 @@ func (r *ResolverProbe) verifyResolverHonesty(ctx context.Context, resolver stri
 }
 
 // executeNormalProbe returns the first CheckType yielding an AcceptedRcode.
-func (r *ResolverProbe) executeNormalProbe(ctx context.Context, entry target.Entry) (result.Result, error) {
+func (r *ResolverProbe) executeNormalProbe(ctx context.Context, t target.Target) (result.Result, error) {
 	query := dns.Query{
-		Resolver:         entry.Host(),
+		Resolver:         t.HostName(),
 		Port:             r.request.Port,
 		Transport:        r.request.Transport,
 		EDNSBufSize:      r.request.Edns0Size,
@@ -223,8 +224,10 @@ func (r *ResolverProbe) executeNormalProbe(ctx context.Context, entry target.Ent
 
 			if r.isRcodeAccepted(uint16(resp.Rcode)) {
 				return ResolverResult{
-					Entry:      entry,
-					Latency:    latency,
+					BaseResult: probe.BaseResult{
+						Target:  t.WithPort(r.request.Port),
+						Latency: latency,
+					},
 					RecordType: strings.ToUpper(typeStr),
 					Tries:      i + 1,
 					Rcode:      uint16(resp.Rcode),

@@ -78,3 +78,9 @@ func parseTCPResult(record []string) (result.Result, error) {
 		Tries:        max(1, tries),
 	}, nil
 }
+
+// Host returns the target's display host: host name, optional port, and URI.
+func (r TCPResult) Host() string {
+	host := r.Target.HostName()
+	return host + r.Target.URI()
+}

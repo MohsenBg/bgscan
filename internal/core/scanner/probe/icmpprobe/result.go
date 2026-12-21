@@ -59,3 +59,9 @@ func parseICMPResult(record []string) (result.Result, error) {
 		Mode:  fields[2],
 	}, nil
 }
+
+// Host returns the target's display host: host name, optional port, and URI.
+func (r ICMPResult) Host() string {
+	host := r.Target.HostName()
+	return host + r.Target.URI()
+}

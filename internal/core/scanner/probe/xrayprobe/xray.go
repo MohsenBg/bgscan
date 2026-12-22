@@ -3,9 +3,7 @@ package xrayprobe
 import (
 	"context"
 	"fmt"
-	"math"
 	"net"
-	"net/netip"
 	"time"
 
 	"github.com/MohsenBg/bgscan/internal/core/config"
@@ -18,8 +16,6 @@ import (
 	"github.com/MohsenBg/bgscan/internal/logger"
 	"github.com/xtls/xray-core/shared"
 )
-
-const bytesPerKbpsSecond float64 = 1000.0 / 8.0
 
 // XrayService is the probe's view of xray.XrayService.
 type XrayService interface {
@@ -43,15 +39,14 @@ type XrayProbe struct {
 	xray  XrayService
 	speed speedtest.Service
 
-	outbound        string
-	latencyTimeout  time.Duration
-	transferTimeout time.Duration
-	testMode        config.ConnectivityTest
-	downloadBytes   int64
-	uploadBytes     int64
-	minDownload     speedtest.BitsPerSec
-	minUpload       speedtest.BitsPerSec
-	dynamicPort     bool
+	outbound       string
+	latencyTimeout time.Duration
+	downloadCfg    speedtest.DownloadConfig
+	uploadCfg      speedtest.UploadConfig
+	testMode       config.ConnectivityTest
+	dynamicPort    bool
+
+	newSpeed func(speedtest.Options) speedtest.Service
 }
 
 // Kinds returns AcceptIP | AcceptDomain: Xray accepts addresses and domains.
@@ -87,6 +82,15 @@ func WithSpeedTester(tester speedtest.Service) Option {
 	}
 }
 
+// withSpeedFactory replaces speed service construction in tests.
+func withSpeedFactory(factory func(speedtest.Options) speedtest.Service) Option {
+	return func(p *XrayProbe) {
+		if factory != nil {
+			p.newSpeed = factory
+		}
+	}
+}
+
 // NewXrayProbe creates an Xray probe for outboundName.
 func NewXrayProbe(
 	cfg *config.XrayConfig,
@@ -111,38 +115,47 @@ func NewXrayProbe(
 		return nil, fmt.Errorf("xray timeout must be positive")
 	}
 
-	speedTestTimeout := cfg.SpeedTestTimeout.Duration()
-	if speedTestTimeout <= 0 {
-		return nil, fmt.Errorf("xray speed test timeout must be positive")
+	downloadCfg := speedtest.DefaultDownloadConfig()
+	downloadCfg.Size = int64(cfg.SpeedTestDownloadSize) << 10
+	downloadCfg.WarmUpSkip = int64(cfg.WarmUpSkip) << 10
+	downloadCfg.MinSlopeDuration = cfg.SpeedTestMinSlopeDuration.Duration()
+	downloadCfg.MinSpeed = speedtest.BitsPerSec(cfg.MinDownloadSpeed) * speedtest.Kbps
+	downloadCfg.Timeout = cfg.SpeedTestDownloadTimeout.Duration()
+	if err := downloadCfg.Validate(); err != nil {
+		return nil, fmt.Errorf("xray download speed test config: %w", err)
 	}
 
-	byteFactor := bytesPerKbpsSecond * speedTestTimeout.Seconds()
-	downloadBytes := math.Round(float64(cfg.DownloadSpeed) * byteFactor)
-	uploadBytes := math.Round(float64(cfg.UploadSpeed) * byteFactor)
+	uploadCfg := speedtest.DefaultUploadConfig()
+	uploadCfg.Size = int64(cfg.SpeedTestUploadSize) << 10
+	uploadCfg.MinSpeed = speedtest.BitsPerSec(cfg.MinUploadSpeed) * speedtest.Kbps
+	uploadCfg.Timeout = cfg.SpeedTestUploadTimeout.Duration()
+	if err := uploadCfg.Validate(); err != nil {
+		return nil, fmt.Errorf("xray upload speed test config: %w", err)
+	}
 
 	p := &XrayProbe{
-		pm:    pm,
-		speed: speedtest.NewService(),
+		pm:       pm,
+		newSpeed: speedtest.NewService,
 
-		outbound:        outboundName,
-		latencyTimeout:  timeout,
-		transferTimeout: speedTestTimeout,
-		testMode:        cfg.ConnectivityTestType,
-		downloadBytes:   int64(downloadBytes),
-		uploadBytes:     int64(uploadBytes),
-		minDownload:     speedtest.BitsPerSec(cfg.DownloadSpeed) * speedtest.Kbps,
-		minUpload:       speedtest.BitsPerSec(cfg.UploadSpeed) * speedtest.Kbps,
-		dynamicPort:     cfg.DynamicPort,
+		outbound:       outboundName,
+		latencyTimeout: timeout,
+		downloadCfg:    downloadCfg,
+		uploadCfg:      uploadCfg,
+		testMode:       cfg.ConnectivityTestType,
+		dynamicPort:    cfg.DynamicPort,
 	}
 
 	for _, opt := range opts {
 		opt(p)
 	}
 
+	if p.speed == nil {
+		p.speed = p.newSpeed(speedtest.Options{
+			Concurrency: cfg.SpeedTestConcurrency,
+		})
+	}
+
 	if p.xray == nil {
-		// Scanner tuning, applied once process-wide at creation. The
-		// connect cap follows the latency timeout from settings, so a
-		// user retune can never strand dials beyond the check budget.
 		p.xray = xray.NewXrayService(xray.WithScanTuning(shared.ScanTuning{
 			DialTimeout:        timeout,
 			MaxConcurrentDials: cfg.MaxConcurrentDials,
@@ -171,9 +184,7 @@ func (p *XrayProbe) Init(ctx context.Context) error {
 	}
 	p.pm.Release(port)
 
-	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1}).String()
-
-	cfg, err := p.xray.GenerateConfig(p.outbound, loopback, port, 0)
+	cfg, err := p.xray.GenerateConfig(p.outbound, "127.0.0.1", port, 0)
 	if err != nil {
 		return fmt.Errorf("generate Xray config for validation: %w", err)
 	}
@@ -190,8 +201,6 @@ func (p *XrayProbe) Init(ctx context.Context) error {
 // is enabled, a non-zero target port overrides the outbound template's remote
 // port; a zero port keeps the template's port.
 func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, error) {
-	host := t.HostName()
-
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -205,12 +214,12 @@ func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, er
 	}
 	defer p.pm.Release(port)
 
-	var cfgPort uint16 = 0
+	var cfgPort uint16
 	if p.dynamicPort {
 		cfgPort = t.Port()
 	}
 
-	cfg, err := p.xray.GenerateConfig(p.outbound, host, port, cfgPort)
+	cfg, err := p.xray.GenerateConfig(p.outbound, t.HostName(), port, cfgPort)
 	if err != nil {
 		return nil, probe.NormalizeErr(fmt.Errorf("generate Xray config: %w", err))
 	}
@@ -222,7 +231,7 @@ func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, er
 
 	// Always closed via defer below.
 	defer func() {
-		if err := inst.Close(); err != nil {
+		if err := inst.Close(); err != nil && p.log != nil {
 			p.log.Error("terminate Xray: %v", err)
 		}
 	}()
@@ -233,84 +242,50 @@ func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, er
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-
 		return nil, probe.NormalizeErr(fmt.Errorf("wait for Xray proxy: %w", err))
 	}
 
-	latency, err := p.speed.MeasureLatency(ctx, speedtest.LatencyConfig{
-		Timeout:   p.latencyTimeout,
-		ProxyPort: port,
+	sess, err := p.speed.Open(speedtest.SessionConfig{ProxyPort: port})
+	if err != nil {
+		return nil, probe.NormalizeErr(fmt.Errorf("open speedtest session: %w", err))
+	}
+	defer sess.Close()
+
+	latency, err := sess.MeasureLatency(ctx, speedtest.LatencyConfig{
+		Timeout: p.latencyTimeout,
 	})
 	if err != nil {
 		return nil, probe.NormalizeErr(fmt.Errorf("measure latency: %w", err))
 	}
 
-	result := XrayResult{
+	res := XrayResult{
 		BaseResult: probe.BaseResult{
 			Target:  t,
 			Latency: latency.RTT,
 		},
 	}
 
-	switch p.testMode {
-	case config.ConnectivityOnly:
-		return result, nil
-
-	case config.DownloadSpeedOnly:
-		download, err := p.measureDownload(ctx, port)
-		if err != nil {
-			return nil, probe.NormalizeErr(fmt.Errorf("measure download: %w", err))
-		}
-
-		result.Download = download.Speed
-
-	case config.UploadSpeedOnly:
-		upload, err := p.measureUpload(ctx, port)
-		if err != nil {
-			return nil, probe.NormalizeErr(fmt.Errorf("measure upload: %w", err))
-		}
-
-		result.Upload = upload.Speed
-
-	case config.Both:
-		download, err := p.measureDownload(ctx, port)
-		if err != nil {
-			return nil, probe.NormalizeErr(fmt.Errorf("measure download: %w", err))
-		}
-		result.Download = download.Speed
-
-		upload, err := p.measureUpload(ctx, port)
-		if err != nil {
-			return nil, probe.NormalizeErr(fmt.Errorf("measure upload: %w", err))
-		}
-		result.Upload = upload.Speed
+	if p.testMode == config.ConnectivityOnly {
+		return res, nil
 	}
 
-	return result, nil
-}
+	if p.testMode == config.DownloadSpeedOnly || p.testMode == config.Both {
+		download, err := sess.MeasureDownload(ctx, p.downloadCfg)
+		if err != nil {
+			return nil, probe.NormalizeErr(fmt.Errorf("measure download: %w", err))
+		}
+		res.Download = download.Speed
+	}
 
-func (p *XrayProbe) measureDownload(
-	ctx context.Context,
-	port uint16,
-) (speedtest.SpeedResult, error) {
-	return p.speed.MeasureDownloadSpeed(ctx, speedtest.DownloadConfig{
-		Bytes:     p.downloadBytes,
-		Timeout:   p.transferTimeout,
-		MinSpeed:  p.minDownload,
-		ProxyPort: port,
-	})
-}
+	if p.testMode == config.UploadSpeedOnly || p.testMode == config.Both {
+		upload, err := sess.MeasureUpload(ctx, p.uploadCfg)
+		if err != nil {
+			return nil, probe.NormalizeErr(fmt.Errorf("measure upload: %w", err))
+		}
+		res.Upload = upload.Speed
+	}
 
-func (p *XrayProbe) measureUpload(
-	ctx context.Context,
-	port uint16,
-) (speedtest.SpeedResult, error) {
-	return p.speed.MeasureUploadSpeed(ctx, speedtest.UploadConfig{
-		Bytes:     p.uploadBytes,
-		Timeout:   p.transferTimeout,
-		MinSpeed:  p.minUpload,
-		ProxyPort: port,
-	})
+	return res, nil
 }
 
 // Close releases process-global transport state shared by all Xray

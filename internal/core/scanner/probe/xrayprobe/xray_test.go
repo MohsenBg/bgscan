@@ -96,27 +96,51 @@ type fakeSpeedTester struct {
 	downloadErr    error
 	uploadResult   speedtest.SpeedResult
 	uploadErr      error
+
+	opened         bool
+	closed         bool
+	lastSessionCfg speedtest.SessionConfig
+	lastDownload   speedtest.DownloadConfig
+	lastUpload     speedtest.UploadConfig
+}
+
+func (s *fakeSpeedTester) Open(cfg speedtest.SessionConfig) (speedtest.Session, error) {
+	s.opened = true
+	s.lastSessionCfg = cfg
+	return s, nil
 }
 
 func (s *fakeSpeedTester) MeasureLatency(context.Context, speedtest.LatencyConfig) (speedtest.LatencyResult, error) {
 	return s.latencyResult, s.latencyErr
 }
 
-func (s *fakeSpeedTester) MeasureDownloadSpeed(context.Context, speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
+func (s *fakeSpeedTester) MeasureDownload(_ context.Context, cfg speedtest.DownloadConfig) (speedtest.SpeedResult, error) {
+	s.lastDownload = cfg
 	return s.downloadResult, s.downloadErr
 }
 
-func (s *fakeSpeedTester) MeasureUploadSpeed(context.Context, speedtest.UploadConfig) (speedtest.SpeedResult, error) {
+func (s *fakeSpeedTester) MeasureUpload(_ context.Context, cfg speedtest.UploadConfig) (speedtest.SpeedResult, error) {
+	s.lastUpload = cfg
 	return s.uploadResult, s.uploadErr
+}
+
+func (s *fakeSpeedTester) Close() {
+	s.closed = true
 }
 
 func validConfig() *config.XrayConfig {
 	return &config.XrayConfig{
-		Timeout:              config.NewDurationMS(5 * time.Second),
-		SpeedTestTimeout:     config.NewDurationMS(5 * time.Second),
-		DownloadSpeed:        1000,
-		UploadSpeed:          500,
-		ConnectivityTestType: config.ConnectivityOnly,
+		Timeout:                   config.NewDurationMS(5 * time.Second),
+		MinDownloadSpeed:          1000,
+		MinUploadSpeed:            500,
+		SpeedTestDownloadSize:     512,
+		SpeedTestUploadSize:       256,
+		WarmUpSkip:                128,
+		SpeedTestMinSlopeDuration: config.NewDurationMS(300 * time.Millisecond),
+		SpeedTestDownloadTimeout:  config.NewDurationMS(5 * time.Second),
+		SpeedTestUploadTimeout:    config.NewDurationMS(5 * time.Second),
+		SpeedTestConcurrency:      2,
+		ConnectivityTestType:      config.ConnectivityOnly,
 	}
 }
 
@@ -134,17 +158,24 @@ func newTestProbe(mode config.ConnectivityTest) (*XrayProbe, *fakePortManager, *
 	}
 
 	p := &XrayProbe{
-		pm:              pm,
-		xray:            service,
-		speed:           speed,
-		outbound:        "test-outbound",
-		latencyTimeout:  5 * time.Second,
-		transferTimeout: 5 * time.Second,
-		testMode:        mode,
-		downloadBytes:   1024,
-		uploadBytes:     512,
-		minDownload:     1000,
-		minUpload:       500,
+		pm:             pm,
+		xray:           service,
+		speed:          speed,
+		outbound:       "test-outbound",
+		latencyTimeout: 5 * time.Second,
+		downloadCfg: speedtest.DownloadConfig{
+			Size:             512 << 10,
+			WarmUpSkip:       128 << 10,
+			MinSlopeDuration: 300 * time.Millisecond,
+			MinSpeed:         1000,
+			Timeout:          5 * time.Second,
+		},
+		uploadCfg: speedtest.UploadConfig{
+			Size:     256 << 10,
+			MinSpeed: 500,
+			Timeout:  5 * time.Second,
+		},
+		testMode: mode,
 	}
 
 	return p, pm, service, speed
@@ -186,13 +217,19 @@ func TestNewXrayProbeRejectsUnknownTemplate(t *testing.T) {
 	}
 }
 
-// TestNewXrayProbeAppliesOptionsAndCalculatesTransferSizes covers the new xray probe applies options and calculates transfer sizes scenario.
-func TestNewXrayProbeAppliesOptionsAndCalculatesTransferSizes(t *testing.T) {
+// TestNewXrayProbeAppliesOptionsAndMapsTransferSettings covers options and
+// config mapping for speed thresholds and timeout.
+func TestNewXrayProbeAppliesOptionsAndMapsTransferSettings(t *testing.T) {
 	cfg := validConfig()
 	cfg.Timeout = config.NewDurationMS(10 * time.Second)
-	cfg.SpeedTestTimeout = config.NewDurationMS(10 * time.Second)
-	cfg.DownloadSpeed = 8000
-	cfg.UploadSpeed = 4000
+	cfg.MinDownloadSpeed = 8000
+	cfg.MinUploadSpeed = 4000
+	cfg.SpeedTestDownloadSize = 1024
+	cfg.SpeedTestUploadSize = 512
+	cfg.WarmUpSkip = 128
+	cfg.SpeedTestMinSlopeDuration = config.NewDurationMS(500 * time.Millisecond)
+	cfg.SpeedTestDownloadTimeout = config.NewDurationMS(7 * time.Second)
+	cfg.SpeedTestUploadTimeout = config.NewDurationMS(8 * time.Second)
 	cfg.ConnectivityTestType = config.Both
 	cfg.DynamicPort = true
 
@@ -216,17 +253,63 @@ func TestNewXrayProbeAppliesOptionsAndCalculatesTransferSizes(t *testing.T) {
 	if p.xray != XrayService(service) || p.speed != speed {
 		t.Fatal("injected dependency was not applied")
 	}
-
-	if p.downloadBytes != 10_000_000 {
-		t.Fatalf("download bytes = %d, want 10000000", p.downloadBytes)
+	if want := speedtest.BitsPerSec(8000) * speedtest.Kbps; p.downloadCfg.MinSpeed != want {
+		t.Fatalf("downloadCfg.MinSpeed = %v, want %v", p.downloadCfg.MinSpeed, want)
 	}
-
-	if p.uploadBytes != 5_000_000 {
-		t.Fatalf("upload bytes = %d, want 5000000", p.uploadBytes)
+	if want := speedtest.BitsPerSec(4000) * speedtest.Kbps; p.uploadCfg.MinSpeed != want {
+		t.Fatalf("uploadCfg.MinSpeed = %v, want %v", p.uploadCfg.MinSpeed, want)
 	}
-
+	if p.downloadCfg.Size != 1024<<10 {
+		t.Fatalf("downloadCfg.Size = %d, want %d", p.downloadCfg.Size, 1024<<10)
+	}
+	if p.uploadCfg.Size != 512<<10 {
+		t.Fatalf("uploadCfg.Size = %d, want %d", p.uploadCfg.Size, 512<<10)
+	}
+	if p.downloadCfg.WarmUpSkip != 128<<10 {
+		t.Fatalf("downloadCfg.WarmUpSkip = %d, want %d", p.downloadCfg.WarmUpSkip, 128<<10)
+	}
+	if p.downloadCfg.MinSlopeDuration != 500*time.Millisecond {
+		t.Fatalf("downloadCfg.MinSlopeDuration = %v, want 500ms", p.downloadCfg.MinSlopeDuration)
+	}
+	if p.downloadCfg.Timeout != 7*time.Second {
+		t.Fatalf("downloadCfg.Timeout = %v, want 7s", p.downloadCfg.Timeout)
+	}
+	if p.uploadCfg.Timeout != 8*time.Second {
+		t.Fatalf("uploadCfg.Timeout = %v, want 8s", p.uploadCfg.Timeout)
+	}
 	if !p.dynamicPort {
 		t.Fatal("dynamicPort = false, want true from config")
+	}
+}
+
+// TestNewXrayProbeMapsSpeedOptions checks config speed-test concurrency
+// reaches the speedtest service options.
+func TestNewXrayProbeMapsSpeedOptions(t *testing.T) {
+	cfg := validConfig()
+	cfg.SpeedTestConcurrency = 4
+
+	var got speedtest.Options
+	fake := &fakeSpeedTester{}
+
+	probe, err := NewXrayProbe(
+		cfg,
+		"outbound",
+		&fakePortManager{},
+		WithXrayService(&fakeXrayService{}),
+		withSpeedFactory(func(o speedtest.Options) speedtest.Service {
+			got = o
+			return fake
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if probe.(*XrayProbe).speed != fake {
+		t.Fatal("factory result was not used as the speed service")
+	}
+	if got.Concurrency != 4 {
+		t.Fatalf("Concurrency = %d, want 4", got.Concurrency)
 	}
 }
 
@@ -326,7 +409,7 @@ func TestRunClosesInstanceAfterWaitOpenFailure(t *testing.T) {
 
 // TestRunConnectivityOnly covers the run connectivity only scenario.
 func TestRunConnectivityOnly(t *testing.T) {
-	p, pm, service, _ := newTestProbe(config.ConnectivityOnly)
+	p, pm, service, speed := newTestProbe(config.ConnectivityOnly)
 
 	result, err := p.Run(context.Background(), entryOf(testIP()))
 	if err != nil {
@@ -346,6 +429,13 @@ func TestRunConnectivityOnly(t *testing.T) {
 		t.Fatal("instance was not closed")
 	}
 
+	if !speed.opened || !speed.closed {
+		t.Fatalf("speed session opened=%v closed=%v, want true/true", speed.opened, speed.closed)
+	}
+	if speed.lastSessionCfg.ProxyPort != 1080 {
+		t.Fatalf("session ProxyPort = %d, want 1080", speed.lastSessionCfg.ProxyPort)
+	}
+
 	if len(pm.released) != 1 {
 		t.Fatal("port was not released")
 	}
@@ -353,7 +443,7 @@ func TestRunConnectivityOnly(t *testing.T) {
 
 // TestRunBoth covers the run both scenario.
 func TestRunBoth(t *testing.T) {
-	p, _, _, _ := newTestProbe(config.Both)
+	p, _, _, speed := newTestProbe(config.Both)
 
 	result, err := p.Run(context.Background(), entryOf(testIP()))
 	if err != nil {
@@ -368,6 +458,19 @@ func TestRunBoth(t *testing.T) {
 
 	if got.Upload != 20*speedtest.Mbps {
 		t.Fatalf("upload = %s, want 20 Mbps", got.Upload)
+	}
+
+	if speed.lastDownload.MinSpeed != 1000 || speed.lastDownload.Timeout != 5*time.Second {
+		t.Fatalf("download cfg = %+v, want MinSpeed=1000 Timeout=5s", speed.lastDownload)
+	}
+	if speed.lastDownload.Size != 512<<10 {
+		t.Fatalf("download Size = %d, want %d", speed.lastDownload.Size, 512<<10)
+	}
+	if speed.lastUpload.MinSpeed != 500 || speed.lastUpload.Timeout != 5*time.Second {
+		t.Fatalf("upload cfg = %+v, want MinSpeed=500 Timeout=5s", speed.lastUpload)
+	}
+	if speed.lastUpload.Size != 256<<10 {
+		t.Fatalf("upload Size = %d, want %d", speed.lastUpload.Size, 256<<10)
 	}
 }
 

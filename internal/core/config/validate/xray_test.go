@@ -69,54 +69,54 @@ func TestXrayConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "DownloadSpeed too low",
+			name: "MinDownloadSpeed too low",
 			mutateCfg: func(c *config.XrayConfig) {
-				c.DownloadSpeed = MinXrayDownloadSpeed - 1
+				c.MinDownloadSpeed = MinXrayDownloadSpeed - 1
 			},
-			wantErrKeys:   []Field{FieldDownloadSpeed},
+			wantErrKeys:   []Field{FieldMinDownloadSpeed},
 			wantWarnCount: 1,
 			checkFixed: func(t *testing.T, c *config.XrayConfig) {
-				if c.DownloadSpeed != def.DownloadSpeed {
-					t.Errorf("DownloadSpeed = %d, want %d", c.DownloadSpeed, def.DownloadSpeed)
+				if c.MinDownloadSpeed != def.MinDownloadSpeed {
+					t.Errorf("MinDownloadSpeed = %d, want %d", c.MinDownloadSpeed, def.MinDownloadSpeed)
 				}
 			},
 		},
 		{
-			name: "DownloadSpeed too high",
+			name: "MinDownloadSpeed too high",
 			mutateCfg: func(c *config.XrayConfig) {
-				c.DownloadSpeed = MaxXrayDownloadSpeed + 1
+				c.MinDownloadSpeed = MaxXrayDownloadSpeed + 1
 			},
-			wantErrKeys:   []Field{FieldDownloadSpeed},
+			wantErrKeys:   []Field{FieldMinDownloadSpeed},
 			wantWarnCount: 1,
 			checkFixed: func(t *testing.T, c *config.XrayConfig) {
-				if c.DownloadSpeed != def.DownloadSpeed {
-					t.Errorf("DownloadSpeed = %d, want %d", c.DownloadSpeed, def.DownloadSpeed)
+				if c.MinDownloadSpeed != def.MinDownloadSpeed {
+					t.Errorf("MinDownloadSpeed = %d, want %d", c.MinDownloadSpeed, def.MinDownloadSpeed)
 				}
 			},
 		},
 		{
-			name: "UploadSpeed too low",
+			name: "MinUploadSpeed too low",
 			mutateCfg: func(c *config.XrayConfig) {
-				c.UploadSpeed = MinXrayUploadSpeed - 1
+				c.MinUploadSpeed = MinXrayUploadSpeed - 1
 			},
-			wantErrKeys:   []Field{FieldUploadSpeed},
+			wantErrKeys:   []Field{FieldMinUploadSpeed},
 			wantWarnCount: 1,
 			checkFixed: func(t *testing.T, c *config.XrayConfig) {
-				if c.UploadSpeed != def.UploadSpeed {
-					t.Errorf("UploadSpeed = %d, want %d", c.UploadSpeed, def.UploadSpeed)
+				if c.MinUploadSpeed != def.MinUploadSpeed {
+					t.Errorf("MinUploadSpeed = %d, want %d", c.MinUploadSpeed, def.MinUploadSpeed)
 				}
 			},
 		},
 		{
-			name: "UploadSpeed too high",
+			name: "MinUploadSpeed too high",
 			mutateCfg: func(c *config.XrayConfig) {
-				c.UploadSpeed = MaxXrayUploadSpeed + 1
+				c.MinUploadSpeed = MaxXrayUploadSpeed + 1
 			},
-			wantErrKeys:   []Field{FieldUploadSpeed},
+			wantErrKeys:   []Field{FieldMinUploadSpeed},
 			wantWarnCount: 1,
 			checkFixed: func(t *testing.T, c *config.XrayConfig) {
-				if c.UploadSpeed != def.UploadSpeed {
-					t.Errorf("UploadSpeed = %d, want %d", c.UploadSpeed, def.UploadSpeed)
+				if c.MinUploadSpeed != def.MinUploadSpeed {
+					t.Errorf("MinUploadSpeed = %d, want %d", c.MinUploadSpeed, def.MinUploadSpeed)
 				}
 			},
 		},
@@ -252,6 +252,86 @@ func TestXrayConfig(t *testing.T) {
 					t.Errorf("DialMaxAttempts = %d, want %d", c.DialMaxAttempts, def.DialMaxAttempts)
 				}
 			},
+		},
+		{
+			name: "SpeedTestConcurrency too low",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestConcurrency = MinXraySpeedTestConcurrency - 1
+			},
+			wantErrKeys:   []Field{FieldSpeedTestConcurrency},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestConcurrency != def.SpeedTestConcurrency {
+					t.Errorf("SpeedTestConcurrency = %d, want %d", c.SpeedTestConcurrency, def.SpeedTestConcurrency)
+				}
+			},
+		},
+		{
+			name: "SpeedTestConcurrency too high",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestConcurrency = MaxXraySpeedTestConcurrency + 1
+			},
+			wantErrKeys:   []Field{FieldSpeedTestConcurrency},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestConcurrency != def.SpeedTestConcurrency {
+					t.Errorf("SpeedTestConcurrency = %d, want %d", c.SpeedTestConcurrency, def.SpeedTestConcurrency)
+				}
+			},
+		},
+		{
+			name: "SpeedTestDownloadSize too low",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestDownloadSize = MinXraySpeedTestSizeKB - 1
+			},
+			wantErrKeys:   []Field{FieldSpeedTestDownloadSize},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestDownloadSize != def.SpeedTestDownloadSize {
+					t.Errorf("SpeedTestDownloadSize = %d, want %d", c.SpeedTestDownloadSize, def.SpeedTestDownloadSize)
+				}
+			},
+		},
+		{
+			name: "SpeedTestUploadSize too high",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestUploadSize = MaxXraySpeedTestSizeKB + 1
+			},
+			wantErrKeys:   []Field{FieldSpeedTestUploadSize},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestUploadSize != def.SpeedTestUploadSize {
+					t.Errorf("SpeedTestUploadSize = %d, want %d", c.SpeedTestUploadSize, def.SpeedTestUploadSize)
+				}
+			},
+		},
+		{
+			name: "SpeedTestDownloadSize too close to slope skip",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.WarmUpSkip = 0
+				c.SpeedTestDownloadSize = 63
+			},
+			wantErrKeys:   []Field{FieldSpeedTestDownloadSize},
+			wantWarnCount: 0,
+			checkFixed:    func(t *testing.T, c *config.XrayConfig) {},
+		},
+		{
+			name: "SpeedTestDownloadTimeout not above min slope duration",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestDownloadTimeout = c.SpeedTestMinSlopeDuration
+			},
+			wantErrKeys:   []Field{FieldSpeedTestDownloadTimeout},
+			wantWarnCount: 0,
+			checkFixed:    func(t *testing.T, c *config.XrayConfig) {},
+		},
+		{
+			name: "SpeedTestUploadTimeout not above min slope duration",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestUploadTimeout = c.SpeedTestMinSlopeDuration
+			},
+			wantErrKeys:   []Field{FieldSpeedTestUploadTimeout},
+			wantWarnCount: 0,
+			checkFixed:    func(t *testing.T, c *config.XrayConfig) {},
 		},
 	}
 

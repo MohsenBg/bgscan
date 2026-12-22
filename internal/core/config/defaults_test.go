@@ -225,11 +225,11 @@ func TestXrayDefaultsDesktopMidValues(t *testing.T) {
 	if cfg.ConnectivityTestType != Both {
 		t.Errorf("ConnectivityTestType = %v, want Both", cfg.ConnectivityTestType)
 	}
-	if cfg.DownloadSpeed != 100 {
-		t.Errorf("DownloadSpeed = %d, want 100", cfg.DownloadSpeed)
+	if cfg.MinDownloadSpeed != 100 {
+		t.Errorf("MinDownloadSpeed = %d, want 100", cfg.MinDownloadSpeed)
 	}
-	if cfg.UploadSpeed != 50 {
-		t.Errorf("UploadSpeed = %d, want 50", cfg.UploadSpeed)
+	if cfg.MinUploadSpeed != 50 {
+		t.Errorf("MinUploadSpeed = %d, want 50", cfg.MinUploadSpeed)
 	}
 	if cfg.PreScanType != "tcp" {
 		t.Errorf("PreScanType = %q, want %q", cfg.PreScanType, "tcp")

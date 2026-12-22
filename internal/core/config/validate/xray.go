@@ -31,11 +31,22 @@ const (
 
 	MinXrayDialMaxAttempts = 1
 	MaxXrayDialMaxAttempts = 10
+
+	MinXraySpeedTestConcurrency = 1
+	MaxXraySpeedTestConcurrency = 16
+
+	MinXraySpeedTestSizeKB = 1
+	MaxXraySpeedTestSizeKB = 262144
+
+	MinXrayWarmUpSkipKB = 0
+	MaxXrayWarmUpSkipKB = 262143
 )
 
 const (
-	MinXrayTimeout = 100 * time.Millisecond
-	MaxXrayTimeout = 60 * time.Second
+	MinXrayTimeout                   = 100 * time.Millisecond
+	MaxXrayTimeout                   = 60 * time.Second
+	MinXraySpeedTestMinSlopeDuration = 100 * time.Millisecond
+	MaxXraySpeedTestMinSlopeDuration = 5 * time.Second
 )
 
 // ValidateXray strictly validates an XrayConfig and returns errors by field name.
@@ -56,21 +67,21 @@ func ValidateXray(cfg config.XrayConfig) map[Field]error {
 	}
 
 	if err := checkInt(
-		"DownloadSpeed",
-		cfg.DownloadSpeed,
+		"MinDownloadSpeed",
+		cfg.MinDownloadSpeed,
 		MinXrayDownloadSpeed,
 		MaxXrayDownloadSpeed,
 	); err != nil {
-		errs[FieldDownloadSpeed] = err
+		errs[FieldMinDownloadSpeed] = err
 	}
 
 	if err := checkInt(
-		"UploadSpeed",
-		cfg.UploadSpeed,
+		"MinUploadSpeed",
+		cfg.MinUploadSpeed,
 		MinXrayUploadSpeed,
 		MaxXrayUploadSpeed,
 	); err != nil {
-		errs[FieldUploadSpeed] = err
+		errs[FieldMinUploadSpeed] = err
 	}
 
 	if err := checkDuration(
@@ -82,13 +93,96 @@ func ValidateXray(cfg config.XrayConfig) map[Field]error {
 		errs[FieldTimeout] = err
 	}
 
+	if err := checkInt(
+		"SpeedTestDownloadSize",
+		cfg.SpeedTestDownloadSize,
+		MinXraySpeedTestSizeKB,
+		MaxXraySpeedTestSizeKB,
+	); err != nil {
+		errs[FieldSpeedTestDownloadSize] = err
+	}
+
+	if err := checkInt(
+		"SpeedTestUploadSize",
+		cfg.SpeedTestUploadSize,
+		MinXraySpeedTestSizeKB,
+		MaxXraySpeedTestSizeKB,
+	); err != nil {
+		errs[FieldSpeedTestUploadSize] = err
+	}
+
+	if err := checkInt(
+		"WarmUpSkip",
+		cfg.WarmUpSkip,
+		MinXrayWarmUpSkipKB,
+		MaxXrayWarmUpSkipKB,
+	); err != nil {
+		errs[FieldWarmUpSkip] = err
+	}
+
 	if err := checkDuration(
-		"SpeedTestTimeout",
-		cfg.SpeedTestTimeout.Duration(),
+		"SpeedTestMinSlopeDuration",
+		cfg.SpeedTestMinSlopeDuration.Duration(),
+		MinXraySpeedTestMinSlopeDuration,
+		MaxXraySpeedTestMinSlopeDuration,
+	); err != nil {
+		errs[FieldSpeedTestMinSlopeDuration] = err
+	}
+
+	if err := checkDuration(
+		"SpeedTestDownloadTimeout",
+		cfg.SpeedTestDownloadTimeout.Duration(),
 		MinXrayTimeout,
 		MaxXrayTimeout,
 	); err != nil {
-		errs[FieldSpeedTestTimeout] = err
+		errs[FieldSpeedTestDownloadTimeout] = err
+	}
+
+	if err := checkDuration(
+		"SpeedTestUploadTimeout",
+		cfg.SpeedTestUploadTimeout.Duration(),
+		MinXrayTimeout,
+		MaxXrayTimeout,
+	); err != nil {
+		errs[FieldSpeedTestUploadTimeout] = err
+	}
+
+	if err := checkInt(
+		"SpeedTestConcurrency",
+		cfg.SpeedTestConcurrency,
+		MinXraySpeedTestConcurrency,
+		MaxXraySpeedTestConcurrency,
+	); err != nil {
+		errs[FieldSpeedTestConcurrency] = err
+	}
+
+	if _, ok := errs[FieldSpeedTestDownloadSize]; !ok {
+		if _, ok := errs[FieldWarmUpSkip]; !ok &&
+			cfg.SpeedTestDownloadSize < cfg.WarmUpSkip+64 {
+			errs[FieldSpeedTestDownloadSize] = fmt.Errorf(
+				"must be at least WarmUpSkip + 64 KB",
+			)
+		}
+	}
+
+	if _, ok := errs[FieldSpeedTestDownloadTimeout]; !ok {
+		if _, ok := errs[FieldSpeedTestMinSlopeDuration]; !ok &&
+			cfg.SpeedTestDownloadTimeout.Duration() <=
+				cfg.SpeedTestMinSlopeDuration.Duration() {
+			errs[FieldSpeedTestDownloadTimeout] = fmt.Errorf(
+				"must be greater than SpeedTestMinSlopeDuration",
+			)
+		}
+	}
+
+	if _, ok := errs[FieldSpeedTestUploadTimeout]; !ok {
+		if _, ok := errs[FieldSpeedTestMinSlopeDuration]; !ok &&
+			cfg.SpeedTestUploadTimeout.Duration() <=
+				cfg.SpeedTestMinSlopeDuration.Duration() {
+			errs[FieldSpeedTestUploadTimeout] = fmt.Errorf(
+				"must be greater than SpeedTestMinSlopeDuration",
+			)
+		}
 	}
 
 	if err := checkEnum(
@@ -153,20 +247,20 @@ func NormalizeXray(cfg *config.XrayConfig) []Warning {
 	}
 
 	fixInt(
-		"DownloadSpeed",
-		&cfg.DownloadSpeed,
+		"MinDownloadSpeed",
+		&cfg.MinDownloadSpeed,
 		MinXrayDownloadSpeed,
 		MaxXrayDownloadSpeed,
-		def.DownloadSpeed,
+		def.MinDownloadSpeed,
 		&warns,
 	)
 
 	fixInt(
-		"UploadSpeed",
-		&cfg.UploadSpeed,
+		"MinUploadSpeed",
+		&cfg.MinUploadSpeed,
 		MinXrayUploadSpeed,
 		MaxXrayUploadSpeed,
-		def.UploadSpeed,
+		def.MinUploadSpeed,
 		&warns,
 	)
 
@@ -179,12 +273,66 @@ func NormalizeXray(cfg *config.XrayConfig) []Warning {
 		&warns,
 	)
 
+	fixInt(
+		"SpeedTestDownloadSize",
+		&cfg.SpeedTestDownloadSize,
+		MinXraySpeedTestSizeKB,
+		MaxXraySpeedTestSizeKB,
+		def.SpeedTestDownloadSize,
+		&warns,
+	)
+
+	fixInt(
+		"SpeedTestUploadSize",
+		&cfg.SpeedTestUploadSize,
+		MinXraySpeedTestSizeKB,
+		MaxXraySpeedTestSizeKB,
+		def.SpeedTestUploadSize,
+		&warns,
+	)
+
+	fixInt(
+		"WarmUpSkip",
+		&cfg.WarmUpSkip,
+		MinXrayWarmUpSkipKB,
+		MaxXrayWarmUpSkipKB,
+		def.WarmUpSkip,
+		&warns,
+	)
+
 	fixDurationMS(
-		"SpeedTestTimeout",
-		&cfg.SpeedTestTimeout,
+		"SpeedTestMinSlopeDuration",
+		&cfg.SpeedTestMinSlopeDuration,
+		MinXraySpeedTestMinSlopeDuration,
+		MaxXraySpeedTestMinSlopeDuration,
+		def.SpeedTestMinSlopeDuration,
+		&warns,
+	)
+
+	fixDurationMS(
+		"SpeedTestDownloadTimeout",
+		&cfg.SpeedTestDownloadTimeout,
 		MinXrayTimeout,
 		MaxXrayTimeout,
-		def.SpeedTestTimeout,
+		def.SpeedTestDownloadTimeout,
+		&warns,
+	)
+
+	fixDurationMS(
+		"SpeedTestUploadTimeout",
+		&cfg.SpeedTestUploadTimeout,
+		MinXrayTimeout,
+		MaxXrayTimeout,
+		def.SpeedTestUploadTimeout,
+		&warns,
+	)
+
+	fixInt(
+		"SpeedTestConcurrency",
+		&cfg.SpeedTestConcurrency,
+		MinXraySpeedTestConcurrency,
+		MaxXraySpeedTestConcurrency,
+		def.SpeedTestConcurrency,
 		&warns,
 	)
 

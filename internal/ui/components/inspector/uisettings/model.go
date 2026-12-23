@@ -181,7 +181,7 @@ func New(session *ui.Session, name string) *Model {
 	)
 
 	fields := []inspector.Field{
-		{Name: "Theme", Description: descTheme, Group: groupAppearance, Input: inspector.Adapt(themeSelect), Visible: alwaysVisible, Format: inspector.FormatEmptyStringAuto},
+		{Name: "Theme", Description: descTheme, Group: groupAppearance, Input: inspector.Adapt(themeSelect), Visible: alwaysVisible, Format: inspector.FormatText.OrEmpty("Auto")},
 		{Name: "Solid Background", Description: descSolidBackground, Group: groupAppearance, Input: inspector.Adapt(solidBackground), Visible: alwaysVisible, Format: inspector.FormatBool},
 		{Name: "Animation", Description: descAnimation, Group: groupAppearance, Input: inspector.Adapt(animation), Visible: alwaysVisible, Format: inspector.FormatBool},
 		{Name: "Max Rows", Description: descMaxRow, Group: groupAppearance, Input: inspector.Adapt(maxRow), Visible: alwaysVisible, Format: inspector.FormatInt},

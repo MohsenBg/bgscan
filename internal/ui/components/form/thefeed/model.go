@@ -102,9 +102,9 @@ func (m *Model) buildInspector() *inspector.Model {
 	)
 
 	fields := []inspector.Field{
-		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Passphrase", Description: formkit.DescPassphrase, Group: formkit.GroupConnection, Input: inspector.Adapt(passphrase), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
+		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Passphrase", Description: formkit.DescPassphrase, Group: formkit.GroupConnection, Input: inspector.Adapt(passphrase), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
 		{Name: "Resolver Type", Description: formkit.DescResolverType, Group: formkit.GroupConnection, Input: inspector.Adapt(resType), Visible: formkit.AlwaysVisible},
 		{Name: "Resolver Port", Description: formkit.DescResolverPort, Group: formkit.GroupConnection, Input: inspector.Adapt(resPort), Visible: formkit.AlwaysVisible},
 		{Name: "Query Mode", Description: formkit.DescQueryMode, Group: formkit.GroupConnection, Input: inspector.Adapt(queryMode), Visible: formkit.AlwaysVisible},

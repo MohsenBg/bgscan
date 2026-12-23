@@ -167,20 +167,20 @@ func (m *Model) buildInspector() *inspector.Model {
 	)
 
 	fields := []inspector.Field{
-		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
+		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
 		{Name: "Resolver Port", Description: formkit.DescResolverPort, Group: formkit.GroupConnection, Input: inspector.Adapt(resPort), Visible: formkit.AlwaysVisible},
 		{Name: "Congestion Control", Description: descCongestionControl, Group: formkit.GroupConnection, Input: inspector.Adapt(congestion), Visible: formkit.AlwaysVisible},
 		{Name: "GSO", Description: descGSO, Group: formkit.GroupConnection, Input: inspector.Adapt(gso), Visible: formkit.AlwaysVisible},
 		{Name: "DNS Resolution", Description: descDNSResolution, Group: formkit.GroupConnection, Input: inspector.Adapt(dnsResolution), Visible: formkit.AlwaysVisible},
-		{Name: "Cert Path", Description: descCertPath, Group: formkit.GroupConnection, Input: inspector.Adapt(certPath), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
+		{Name: "Cert Path", Description: descCertPath, Group: formkit.GroupConnection, Input: inspector.Adapt(certPath), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
 
 		{Name: "Proxy Type", Description: formkit.DescProxyType, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Type), Visible: formkit.AlwaysVisible},
 		{Name: "Proxy Port", Description: formkit.DescProxyPort, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Port), Visible: vis.Proxy},
 
 		{Name: "Auth Method", Description: formkit.DescAuthMethod, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Auth), Visible: formkit.AlwaysVisible},
-		{Name: "Username", Description: formkit.DescUsername, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Username), Visible: vis.Auth, Format: inspector.FormatEmptyString},
-		{Name: "Password", Description: formkit.DescPassword, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Password), Visible: vis.Password, Format: inspector.FormatEmptyString},
+		{Name: "Username", Description: formkit.DescUsername, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Username), Visible: vis.Auth, Format: inspector.FormatString},
+		{Name: "Password", Description: formkit.DescPassword, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.Password), Visible: vis.Password, Format: inspector.FormatString},
 		{Name: "Private Key", Description: formkit.DescPrivateKey, Group: formkit.GroupProxyAuth, Input: inspector.Adapt(proxy.PrivateKey), Visible: vis.Key, Format: inspector.FormatPrivateKey},
 	}
 

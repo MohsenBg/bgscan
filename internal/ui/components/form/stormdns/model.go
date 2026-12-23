@@ -145,16 +145,16 @@ func (m *Model) buildInspector() *inspector.Model {
 	)
 
 	fields := []inspector.Field{
-		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Encryption Key", Description: formkit.DescEncryptionKey, Group: formkit.GroupConnection, Input: inspector.Adapt(encryptionKey), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
-		{Name: "Encryption Method", Description: formkit.DescEncMethod, Group: formkit.GroupConnection, Input: inspector.Adapt(encMethod), Visible: formkit.AlwaysVisible, Format: inspector.FormatEmptyString},
+		{Name: "Config Name", Description: formkit.DescConfigName, Group: formkit.GroupConnection, Input: inspector.Adapt(configName), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Domain", Description: formkit.DescDomain, Group: formkit.GroupConnection, Input: inspector.Adapt(domain), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Encryption Key", Description: formkit.DescEncryptionKey, Group: formkit.GroupConnection, Input: inspector.Adapt(encryptionKey), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
+		{Name: "Encryption Method", Description: formkit.DescEncMethod, Group: formkit.GroupConnection, Input: inspector.Adapt(encMethod), Visible: formkit.AlwaysVisible, Format: inspector.FormatString},
 		{Name: "DNS Query Type", Description: formkit.DescDNSQueryType, Group: formkit.GroupConnection, Input: inspector.Adapt(dnsQueryType), Visible: formkit.AlwaysVisible},
 		{Name: "Resolver Port", Description: formkit.DescResolverPort, Group: formkit.GroupConnection, Input: inspector.Adapt(resPort), Visible: formkit.AlwaysVisible},
 
-		{Name: "MTU Test Timeout", Description: formkit.DescMTUTestTimeout, Group: formkit.GroupAdvanced, Input: inspector.Adapt(mtuTestTimeout), Visible: formkit.AlwaysVisible, Format: inspector.FormatSeconds},
+		{Name: "MTU Test Timeout", Description: formkit.DescMTUTestTimeout, Group: formkit.GroupAdvanced, Input: inspector.Adapt(mtuTestTimeout), Visible: formkit.AlwaysVisible, Format: inspector.FormatSeconds.OrEmpty("<empty>")},
 		{Name: "MTU Test Retries", Description: formkit.DescMTUTestRetries, Group: formkit.GroupAdvanced, Input: inspector.Adapt(mtuTestRetries), Visible: formkit.AlwaysVisible, Format: inspector.FormatInt},
-		{Name: "Session Init Retry Max", Description: formkit.DescSessionInitRetryMax, Group: formkit.GroupAdvanced, Input: inspector.Adapt(sessionInitRetryMax), Visible: formkit.AlwaysVisible, Format: inspector.FormatSeconds},
+		{Name: "Session Init Retry Max", Description: formkit.DescSessionInitRetryMax, Group: formkit.GroupAdvanced, Input: inspector.Adapt(sessionInitRetryMax), Visible: formkit.AlwaysVisible, Format: inspector.FormatSeconds.OrEmpty("<empty>")},
 		{Name: "Min Upload MTU", Description: formkit.DescMinUploadMTU, Group: formkit.GroupAdvanced, Input: inspector.Adapt(minUploadMTU), Visible: formkit.AlwaysVisible, Format: inspector.FormatInt},
 		{Name: "Max Upload MTU", Description: formkit.DescMaxUploadMTU, Group: formkit.GroupAdvanced, Input: inspector.Adapt(maxUploadMTU), Visible: formkit.AlwaysVisible, Format: inspector.FormatInt},
 		{Name: "Min Download MTU", Description: formkit.DescMinDownloadMTU, Group: formkit.GroupAdvanced, Input: inspector.Adapt(minDownloadMTU), Visible: formkit.AlwaysVisible, Format: inspector.FormatInt},

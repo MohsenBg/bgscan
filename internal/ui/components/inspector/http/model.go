@@ -522,7 +522,7 @@ func New(session *ui.Session, name string) *Model {
 		{Name: "HTTP Version", Description: descHTTPVersion, Group: groupHTTP, Input: inspector.Adapt(httpVersion), Visible: isHTTPS},
 		{Name: "Timeout", Description: descTimeout, Group: groupHTTP, Input: inspector.Adapt(timeout), Visible: alwaysVisible, Format: inspector.FormatDurationMS},
 		{Name: "TLS Validation", Description: descTLSValidation, Group: groupHTTP, Input: inspector.Adapt(tlsValidation), Visible: isHTTPS, Format: inspector.FormatBool},
-		{Name: "TLS Fingerprint", Description: descFingerprint, Group: groupHTTP, Input: inspector.Adapt(fingerprint), Visible: isUTLS, Format: inspector.FormatUTLS},
+		{Name: "TLS Fingerprint", Description: descFingerprint, Group: groupHTTP, Input: inspector.Adapt(fingerprint), Visible: isUTLS, Format: inspector.FormatText.OrEmpty("Native TLS")},
 
 		// Advanced TLS and status-code settings
 		{Name: "Server Name SNI", Description: descServerName, Group: groupAdvanceHTTPS, Input: inspector.Adapt(serverName), Visible: isHTTPS},

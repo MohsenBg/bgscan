@@ -9,9 +9,73 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/speedtest"
 )
 
-// FormatInt formats a string that holds an integer with comma separators.
-// FormatInt returns an empty string when the value is not a numeric string.
-func FormatInt(v any) string {
+// FormatFunc renders an input value for display.
+type FormatFunc func(any) string
+
+// OrEmpty replaces an empty string input with text before formatting.
+func (f FormatFunc) OrEmpty(text string) FormatFunc {
+	return func(v any) string {
+		if s, ok := v.(string); ok && s == "" {
+			return text
+		}
+		return f(v)
+	}
+}
+
+// OrZero replaces a numeric zero string input with text before formatting.
+func (f FormatFunc) OrZero(text string) FormatFunc {
+	return func(v any) string {
+		if s, ok := v.(string); ok {
+			if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && n == 0 {
+				return text
+			}
+		}
+		return f(v)
+	}
+}
+
+// Base formatters. Use OrEmpty and OrZero to add display fallbacks.
+var (
+	// FormatText returns string values and fmt.Stringer values unchanged.
+	FormatText = FormatFunc(formatText)
+	// FormatString formats text and shows "<empty>" for an empty string.
+	FormatString = FormatText.OrEmpty("<empty>")
+	// FormatInt formats an integer string with comma separators.
+	FormatInt = FormatFunc(formatInt)
+	// FormatDurationMS formats a milliseconds string as a duration.
+	FormatDurationMS = FormatFunc(formatDurationMS)
+	// FormatBool formats a bool as "Active" or "Disabled".
+	FormatBool = FormatFunc(formatBool)
+	// FormatStringList joins a string list with commas, clipped at 20 columns.
+	FormatStringList = FormatFunc(formatStringList)
+	// FormatIntList formats an int list like FormatStringList.
+	FormatIntList = FormatFunc(formatIntList)
+	// FormatDataSpeed formats a kilobits-per-second string as a data speed.
+	FormatDataSpeed = FormatFunc(formatDataSpeed)
+	// FormatDataSizeKB formats a kilobytes string as a human-readable size.
+	FormatDataSizeKB = FormatFunc(formatDataSizeKB)
+	// FormatHex formats a string with a 0x prefix, cut after 15 characters.
+	FormatHex = FormatFunc(formatHex)
+	// FormatPublicKey shortens a public key string to a compact preview.
+	FormatPublicKey = FormatFunc(formatPublicKey)
+	// FormatPrivateKey renders an SSH private key as a safe preview.
+	FormatPrivateKey = FormatFunc(formatPrivateKey)
+	// FormatSeconds formats a seconds string as a duration.
+	FormatSeconds = FormatFunc(formatSeconds)
+)
+
+func formatText(v any) string {
+	switch val := v.(type) {
+	case string:
+		return val
+	case fmt.Stringer:
+		return val.String()
+	default:
+		return ""
+	}
+}
+
+func formatInt(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -39,19 +103,7 @@ func FormatInt(v any) string {
 	return sign + b.String()
 }
 
-// FormatIntOrUnlimited formats a numeric string like FormatInt.
-// FormatIntOrUnlimited returns "unlimited" when the value is zero.
-func FormatIntOrUnlimited(v any) string {
-	if format := FormatInt(v); format == "0" {
-		return "unlimited"
-	} else {
-		return format
-	}
-}
-
-// FormatDurationMS formats a numeric string that holds milliseconds as a duration.
-// FormatDurationMS returns an empty string when the value is not a numeric string.
-func FormatDurationMS(v any) string {
+func formatDurationMS(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -63,9 +115,7 @@ func FormatDurationMS(v any) string {
 	return (time.Duration(ms) * time.Millisecond).String()
 }
 
-// FormatBool formats a bool as "Active" or "Disabled".
-// FormatBool returns an empty string when the value is not a bool.
-func FormatBool(v any) string {
+func formatBool(v any) string {
 	b, ok := v.(bool)
 	if !ok {
 		return ""
@@ -76,10 +126,7 @@ func FormatBool(v any) string {
 	return "Disabled"
 }
 
-// FormatStringList joins a string list with commas and cuts it at 20 columns.
-// FormatStringList adds a count of the hidden items when the list is cut.
-// FormatStringList returns "-" for an empty list and an empty string for other types.
-func FormatStringList(value any) string {
+func formatStringList(value any) string {
 	const width = 20
 	items, ok := value.([]string)
 	if !ok {
@@ -104,9 +151,7 @@ func FormatStringList(value any) string {
 	return b.String()
 }
 
-// FormatIntList formats an int list like FormatStringList.
-// FormatIntList returns an empty string when the value is not an int list.
-func FormatIntList(value any) string {
+func formatIntList(value any) string {
 	items, ok := value.([]int)
 	if !ok {
 		return ""
@@ -115,12 +160,10 @@ func FormatIntList(value any) string {
 	for _, item := range items {
 		l = append(l, strconv.Itoa(item))
 	}
-	return FormatStringList(l)
+	return formatStringList(l)
 }
 
-// FormatDataSpeed formats a numeric string that holds kilobits per second as a data speed.
-// FormatDataSpeed returns an empty string when the value is not a numeric string.
-func FormatDataSpeed(v any) string {
+func formatDataSpeed(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -132,9 +175,37 @@ func FormatDataSpeed(v any) string {
 	return speedtest.BitsPerSec(kbps * 1000).String()
 }
 
-// FormatHex formats a string with a 0x prefix and cuts it after 15 characters.
-// FormatHex returns an empty string when the value is not a string.
-func FormatHex(v any) string {
+func formatDataSizeKB(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	kb, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if err != nil || kb < 0 {
+		return ""
+	}
+
+	const unit = 1024
+	switch {
+	case kb < unit:
+		return strconv.FormatInt(kb, 10) + " KB"
+	case kb < unit*unit:
+		return formatScaledSize(float64(kb)/unit, "MB")
+	case kb < unit*unit*unit:
+		return formatScaledSize(float64(kb)/(unit*unit), "GB")
+	default:
+		return formatScaledSize(float64(kb)/(unit*unit*unit), "TB")
+	}
+}
+
+func formatScaledSize(value float64, unit string) string {
+	s := strconv.FormatFloat(value, 'f', 2, 64)
+	s = strings.TrimRight(s, "0")
+	s = strings.TrimRight(s, ".")
+	return s + " " + unit
+}
+
+func formatHex(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -142,9 +213,7 @@ func FormatHex(v any) string {
 	return "0x" + s[:min(len(s), 15)] + "..."
 }
 
-// FormatPublicKey shortens a public key string to its first and last characters.
-// FormatPublicKey returns short values unchanged and an empty string for other types.
-func FormatPublicKey(v any) string {
+func formatPublicKey(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -156,9 +225,7 @@ func FormatPublicKey(v any) string {
 	return s[:6] + "..." + s[len(s)-4:]
 }
 
-// FormatPrivateKey renders an SSH private key as a safe, compact preview.
-// The actual key material is never displayed.
-func FormatPrivateKey(v any) string {
+func formatPrivateKey(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		return ""
@@ -182,71 +249,10 @@ func FormatPrivateKey(v any) string {
 	return "🔑 " + keyType
 }
 
-// FormatZeroAsAuto returns "Auto" when a numeric string is zero.
-// FormatZeroAsAuto returns the input string unchanged in all other cases.
-func FormatZeroAsAuto(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil {
-		return s
-	}
-	if f == 0 {
-		return "Auto"
-	}
-	return s
-}
-
-// FormatEmptyStringAuto returns "Auto" for an empty string.
-// FormatEmptyStringAuto returns an empty string when the value is not a string.
-func FormatEmptyStringAuto(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	if s == "" {
-		return "Auto"
-	}
-	return s
-}
-
-// FormatUTLS returns "Native TLS" for an empty string, which means no uTLS fingerprint is set.
-// FormatUTLS returns an empty string when the value is not a string.
-func FormatUTLS(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	if s == "" {
-		return "Native TLS"
-	}
-	return s
-}
-
-// FormatEmptyString returns "<empty>" for an empty string and the string itself otherwise.
-// FormatEmptyString uses String for fmt.Stringer values and returns an empty string for other types.
-func FormatEmptyString(v any) string {
-	switch val := v.(type) {
-	case string:
-		if val == "" {
-			return "<empty>"
-		}
-		return val
-	case fmt.Stringer:
-		return val.String()
-	default:
-		return ""
-	}
-}
-
-// FormatSeconds formats a numeric string that holds seconds as a duration.
-// FormatSeconds returns "<empty>" for an empty string and an empty string for bad or negative values.
-func FormatSeconds(v any) string {
+func formatSeconds(v any) string {
 	s, ok := v.(string)
 	if !ok || s == "" {
-		return "<empty>"
+		return ""
 	}
 	seconds, err := strconv.ParseFloat(s, 64)
 	if err != nil || seconds < 0 {

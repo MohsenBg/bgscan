@@ -253,7 +253,7 @@ func New(session *ui.Session, name string) *Model {
 		{Name: "Speed Test Timeout", Description: descSpeedTestTimeout, Group: groupXray, Input: inspector.Adapt(speedTestTimeout), Visible: alwaysVisible, Format: inspector.FormatDurationMS},
 		{Name: "Pre-Scan Type", Description: descPreScanType, Group: groupXray, Input: inspector.Adapt(preScanType), Visible: alwaysVisible},
 		{Name: "Prefix Output", Description: descOutputPrefix, Group: groupXray, Input: inspector.Adapt(prefixOutput), Visible: alwaysVisible},
-		{Name: "Max Concurrent Dials", Description: descMaxConcurrentDials, Group: groupXray, Input: inspector.Adapt(maxConcurrentDials), Visible: alwaysVisible, Format: inspector.FormatIntOrUnlimited},
+		{Name: "Max Concurrent Dials", Description: descMaxConcurrentDials, Group: groupXray, Input: inspector.Adapt(maxConcurrentDials), Visible: alwaysVisible, Format: inspector.FormatInt.OrZero("unlimited")},
 		{Name: "Dial Max Attempts", Description: descDialMaxAttempts, Group: groupXray, Input: inspector.Adapt(dialMaxAttempts), Visible: alwaysVisible, Format: inspector.FormatInt},
 	}
 

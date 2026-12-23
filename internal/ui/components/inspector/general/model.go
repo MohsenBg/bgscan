@@ -341,8 +341,8 @@ func New(session *ui.Session, name string) *Model {
 
 	fields := []inspector.Field{
 		{Name: "Status Interval", Description: descStatusInterval, Group: groupGeneral, Input: inspector.Adapt(statusInterval), Visible: alwaysVisible, Format: inspector.FormatDurationMS},
-		{Name: "Max Successful IPs", Description: descMaxSuccessfulIPs, Group: groupGeneral, Input: inspector.Adapt(maxSuccessfulIPs), Visible: alwaysVisible, Format: inspector.FormatIntOrUnlimited},
-		{Name: "Max IPs To Test", Description: descMaxIPsToTest, Group: groupGeneral, Input: inspector.Adapt(maxIPsToTest), Visible: alwaysVisible, Format: inspector.FormatIntOrUnlimited},
+		{Name: "Max Successful IPs", Description: descMaxSuccessfulIPs, Group: groupGeneral, Input: inspector.Adapt(maxSuccessfulIPs), Visible: alwaysVisible, Format: inspector.FormatInt.OrZero("unlimited")},
+		{Name: "Max IPs To Test", Description: descMaxIPsToTest, Group: groupGeneral, Input: inspector.Adapt(maxIPsToTest), Visible: alwaysVisible, Format: inspector.FormatInt.OrZero("unlimited")},
 		{Name: "Shuffled", Description: descShuffled, Group: groupGeneral, Input: inspector.Adapt(shuffled), Visible: alwaysVisible, Format: inspector.FormatBool},
 		{Name: "Minimum Probe Duration", Description: descMinProbeDuration, Group: groupGeneral, Input: inspector.Adapt(minProbeDuration), Visible: alwaysVisible, Format: inspector.FormatDurationMS},
 		{Name: "Probes Per Second", Description: descProbePerSec, Group: groupGeneral, Input: inspector.Adapt(probePerSec), Visible: alwaysVisible, Format: inspector.FormatInt},

@@ -298,9 +298,9 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 
 	case tcpprobe.Name:
 		return []table.ColumnDef{
-			{Title: "Target", Width: 50, ColumnType: table.ColumnHost},
+			{Title: "Target", Width: 60, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 10, ColumnType: table.ColumnDuration},
-			{Title: "Port", Width: 10},
+			{Title: "Resolved From", Width: 20},
 			{Title: "Tries", Width: 10},
 		}, nil
 
@@ -335,7 +335,6 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 		return []table.ColumnDef{
 			{Title: "Target", Width: 40, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
-			{Title: "Port", Width: 10},
 			{Title: "Transport", Width: 15},
 			{Title: "Auth", Width: 15},
 			{Title: "Proxy", Width: 15},
@@ -353,7 +352,6 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 		return []table.ColumnDef{
 			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 20, ColumnType: table.ColumnDuration},
-			{Title: "Port", Width: 10},
 			{Title: "Query", Width: 15},
 			{Title: "Enc", Width: 15},
 		}, nil
@@ -362,7 +360,6 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 		return []table.ColumnDef{
 			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
-			{Title: "Port", Width: 10},
 			{Title: "Enc", Width: 15},
 		}, nil
 
@@ -371,7 +368,6 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 			{Title: "Target", Width: 40, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
 			{Title: "Transport", Width: 15},
-			{Title: "Port", Width: 10},
 			{Title: "Auth", Width: 15},
 			{Title: "Proxy", Width: 15},
 		}, nil
@@ -380,7 +376,6 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 		return []table.ColumnDef{
 			{Title: "Target", Width: 35, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
-			{Title: "Port", Width: 10},
 			{Title: "Auth", Width: 20},
 			{Title: "Proxy", Width: 20},
 		}, nil
@@ -394,9 +389,9 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 // the measurement fields from ToRecord(), with the target entry fields dropped.
 func rowForResult(res result.Result) ([]string, error) {
 	rec := res.ToRecord()
-	if len(rec) < target.EntryFieldCount {
+	if len(rec) < target.RowFieldCount {
 		return nil, fmt.Errorf("invalid record for %T: %d fields", res, len(rec))
 	}
 
-	return append([]string{res.Host()}, rec[target.EntryFieldCount:]...), nil
+	return append([]string{res.Host()}, rec[target.RowFieldCount:]...), nil
 }

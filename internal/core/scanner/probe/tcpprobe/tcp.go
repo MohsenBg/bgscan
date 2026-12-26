@@ -17,10 +17,10 @@ import (
 // TCPProbe verifies Layer-4 reachability and measures handshake RTT without
 // making assumptions about the application-layer protocol.
 type TCPProbe struct {
-	log     *logger.Logger
-	port    uint16
-	timeout time.Duration
-	dialer  net.Dialer
+	log         *logger.Logger
+	port        uint16
+	timeout     time.Duration
+	dialer      net.Dialer
 	tries       uint16
 	dynamicPort bool
 }
@@ -35,8 +35,8 @@ func NewTCPProbe(port string, timeout time.Duration, tries uint16, dynamicPort b
 	}
 
 	return &TCPProbe{
-		log:     log,
-		port:    uint16(p),
+		log:         log,
+		port:        uint16(p),
 		tries:       tries,
 		dynamicPort: dynamicPort,
 		timeout:     timeout,

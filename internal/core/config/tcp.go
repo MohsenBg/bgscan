@@ -9,7 +9,7 @@ import (
 // TCPConfig defines configuration for TCP probing.
 type TCPConfig struct {
 	Workers      int        `toml:"workers" comment:"Concurrent TCP workers. Range: 1-5000. Higher = faster but more CPU/network."`
-	Port         int        `toml:"port" comment:"Default TCP port to use when a target does not specify one. Range: 1-65535."`
+	Port         int        `toml:"port" comment:"TCP port used when dynamic_port is disabled or a target does not include one. Range: 1-65535."`
 	DynamicPort  bool       `toml:"dynamic_port" comment:"Use the port from each target when present; otherwise use the configured Port."`
 	Timeout      DurationMS `toml:"timeout" comment:"Max wait for TCP handshake, in ms. Range: 100-30000. Lower = faster but may miss slow targets."`
 	Tries        uint16     `toml:"tries" comment:"Retry attempts per target. Range: 1-10. Only retries on timeout, not on connection refused."`

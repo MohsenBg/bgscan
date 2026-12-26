@@ -28,13 +28,9 @@ type TCPResult struct {
 	Tries        int // Number of connection attempts made.
 }
 
-// Key returns the identity of the probed target and the port that was checked.
+// Key returns the identity of the original target and the port that was checked.
 func (r TCPResult) Key() string {
-	entry := r.Entry
-	if r.Port != 0 {
-		entry.Port = r.Port
-	}
-	return entry.Key()
+	return r.Entry.Key() + "\x00" + strconv.FormatUint(uint64(r.Port), 10)
 }
 
 // KeyType implements result.Result, identifying this as an IP-based key.
@@ -42,8 +38,15 @@ func (r TCPResult) KeyType() target.Kind {
 	return r.Entry.Kind
 }
 
-// Host returns the target's dialable host, for display.
-func (r TCPResult) Host() string { return r.Entry.Host() }
+// Host returns the target endpoint with the port that was actually checked.
+// Bare targets remain bare for backward-compatible display.
+func (r TCPResult) Host() string {
+	entry := r.Entry
+	if entry.Port != 0 && r.Port != 0 {
+		entry.Port = r.Port
+	}
+	return entry.Host()
+}
 
 // Equal reports whether r and other point at the same target.
 func (r TCPResult) Equal(rs result.Result) bool {

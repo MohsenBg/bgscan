@@ -20,7 +20,7 @@ const groupTCP = "TCP Settings"
 
 const (
 	descWorkers      = "The number of concurrent workers performing TCP connection attempts. Higher values increase scan speed at the cost of greater CPU and network utilization."
-	descPort         = "The default TCP port to use when a target does not include its own port."
+	descPort         = "The TCP port used when Dynamic Port is disabled or a target does not include its own port."
 	descDynamicPort  = "When enabled, use the port written beside each target IP. Targets without a port still use the default TCP port."
 	descTimeout      = "Maximum duration in milliseconds to wait for a TCP connection to be established. Targets failing to respond within this window are considered unreachable."
 	descTries        = "The maximum number of retry attempts per target to mitigate connection failures. Higher values improve reliability but increase total scan duration."

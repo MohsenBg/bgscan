@@ -17,8 +17,8 @@ The TCP probe connects to a specific port on each target and records the handsha
 
 | Setting | Default | Range | Description |
 |---|---|---|---|
-| `port` | `443` | 1 to 65535 | The default TCP port when a target does not include one |
-| `dynamic_port` | `false` | true/false | Use the port written beside each target IP |
+| `port` | `443` | 1 to 65535 | Used when `dynamic_port = false` or a target does not include a port |
+| `dynamic_port` | `false` | true/false | When true, use a target's inline port; otherwise use the configured `port` |
 | `timeout` | `2000` | 100 to 30000 | The maximum wait for a connection, in milliseconds |
 | `workers` | Depends on the platform | 1 to 5000 | The number of concurrent connection attempts |
 | `tries` | `1` | 1 to 10 | The number of attempts for each target |
@@ -30,7 +30,7 @@ The TCP probe connects to a specific port on each target and records the handsha
 port = 80
 ```
 
-The TCP port used when a target does not include a port in its IP list. If a target includes one, such as `192.168.1.10:8443`, TCP uses that port instead.
+When `dynamic_port` is disabled, this configured port is used for every target. When `dynamic_port` is enabled, a port written beside a target IP, such as `192.168.1.10:8443`, overrides this setting. Targets without an inline port continue to use the configured value.
 
 Common ports are:
 

@@ -1,14 +1,17 @@
 package content
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MohsenBg/bgscan/internal/core"
 	"github.com/MohsenBg/bgscan/internal/core/result"
+	"github.com/MohsenBg/bgscan/internal/core/scanner/probe"
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/dnsttprobe"
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/httpprobe"
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/icmpprobe"
@@ -20,6 +23,8 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/thefeedprobe"
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/vaydnsprobe"
 	"github.com/MohsenBg/bgscan/internal/core/scanner/probe/xrayprobe"
+	"github.com/MohsenBg/bgscan/internal/core/speedtest"
+	"github.com/MohsenBg/bgscan/internal/core/target"
 	"github.com/MohsenBg/bgscan/internal/ui/components/basic/table"
 	"github.com/MohsenBg/bgscan/internal/ui/shared/ui"
 	"github.com/MohsenBg/bgscan/internal/ui/theme"
@@ -104,6 +109,50 @@ func TestColorRowApplies(t *testing.T) {
 	}
 	if row[0] != "1.2.3.4" {
 		t.Fatalf("host cell changed: %q", row[0])
+	}
+}
+
+// TestRowForResult_XraySkipped checks zero Xray speeds render as skipped
+// only in the UI row, while the result record keeps 0 bps.
+func TestRowForResult_XraySkipped(t *testing.T) {
+	t.Parallel()
+
+	res := xrayprobe.XrayResult{
+		BaseResult: probe.BaseResult{
+			Target: target.NewIPTarget(
+				netip.MustParseAddr("1.2.3.4"), 0, "",
+			),
+			Latency: 10 * time.Millisecond,
+		},
+		Download: 50 * speedtest.Mbps,
+	}
+
+	row, err := rowForResult(res)
+	if err != nil {
+		t.Fatalf("rowForResult() error = %v", err)
+	}
+	if row[2] != "50.00 Mbps" {
+		t.Fatalf("download cell = %q, want 50.00 Mbps", row[2])
+	}
+	if row[3] != "skipped" {
+		t.Fatalf("upload cell = %q, want skipped", row[3])
+	}
+
+	rec := res.ToRecord()
+	if rec[5] != "50.00 Mbps" || rec[6] != "0 bps" {
+		t.Fatalf("record speeds = %q/%q, want 50.00 Mbps/0 bps", rec[5], rec[6])
+	}
+}
+
+// TestResolveBandwidthSkipped checks skipped Xray speeds stay plain.
+func TestResolveBandwidthSkipped(t *testing.T) {
+	t.Parallel()
+
+	if got := Resolve("Xray", table.ColumnBandwidth, "skipped"); got != TierPlain {
+		t.Fatalf("Resolve(skipped) = %v, want TierPlain", got)
+	}
+	if got := Resolve("Xray", table.ColumnBandwidth, "0 bps"); got != TierFail {
+		t.Fatalf("Resolve(0 bps) = %v, want TierFail", got)
 	}
 }
 

@@ -393,5 +393,14 @@ func rowForResult(res result.Result) ([]string, error) {
 		return nil, fmt.Errorf("invalid record for %T: %d fields", res, len(rec))
 	}
 
-	return append([]string{res.Host()}, rec[target.RowFieldCount:]...), nil
+	row := append([]string{res.Host()}, rec[target.RowFieldCount:]...)
+	if xr, ok := res.(xrayprobe.XrayResult); ok {
+		if xr.Download == 0 && len(row) > 2 {
+			row[2] = "skipped"
+		}
+		if xr.Upload == 0 && len(row) > 3 {
+			row[3] = "skipped"
+		}
+	}
+	return row, nil
 }

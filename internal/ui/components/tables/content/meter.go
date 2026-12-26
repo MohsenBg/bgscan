@@ -75,6 +75,9 @@ func resolveBandwidth(schema, cell string) Tier {
 	if !ok {
 		return TierPlain
 	}
+	if strings.EqualFold(strings.TrimSpace(cell), "skipped") {
+		return TierPlain
+	}
 
 	v, err := speedtest.ParseBitsPerSec(cell)
 	if err != nil || v == 0 {

@@ -214,7 +214,7 @@ type Probe interface {
 | پکیج | نوع Probe | سازنده |
 |---|---|---|
 | `icmpprobe` | بررسی پاسخ ICMP در IPv4 و IPv6 | `NewICMPProbe(Options)` |
-| `tcpprobe` | بررسی اتصال TCP | `NewTCPProbe(port, timeout, tries)` |
+| `tcpprobe` | بررسی اتصال TCP | `NewTCPProbe(port, timeout, tries, dynamicPort)` |
 | `httpprobe` | بررسی HTTP/1.1 و HTTP/2 از طریق ALPN | `NewHTTPProbe(req, acceptedCodes)` |
 | `httpprobe` | بررسی HTTP/3 روی QUIC | `NewHTTP3Probe(req, acceptedCodes)` |
 | `resolveprobe` | بررسی ریزالور DNS با تشخیص DPI | `NewResolverProbe(*DNSRequest)` |

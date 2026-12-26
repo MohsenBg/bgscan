@@ -73,7 +73,7 @@ func acceptLoop(t *testing.T, ln net.Listener, stop <-chan struct{}) {
 func TestNewTCPProbeValidPort(t *testing.T) {
 	t.Parallel()
 
-	p := NewTCPProbe("443", 2*time.Second, 3, nil)
+	p := NewTCPProbe("443", 2*time.Second, 3, false, nil)
 
 	tcp, ok := p.(*TCPProbe)
 	if !ok {
@@ -94,11 +94,25 @@ func TestNewTCPProbeValidPort(t *testing.T) {
 	}
 }
 
+// TestNewTCPProbeDynamicPort checks that the dynamic port option is stored.
+func TestNewTCPProbeDynamicPort(t *testing.T) {
+	t.Parallel()
+
+	p := NewTCPProbe("443", time.Second, 1, true, nil)
+	tcp, ok := p.(*TCPProbe)
+	if !ok {
+		t.Fatalf("NewTCPProbe() type = %T, want *TCPProbe", p)
+	}
+	if !tcp.dynamicPort {
+		t.Fatal("dynamicPort = false, want true")
+	}
+}
+
 // TestNewTCPProbeInvalidPortFallsBackTo80 checks new tcp probe invalid port falls back to 80.
 func TestNewTCPProbeInvalidPortFallsBackTo80(t *testing.T) {
 	t.Parallel()
 
-	p := NewTCPProbe("not-a-port", 1500*time.Millisecond, 2, nil)
+	p := NewTCPProbe("not-a-port", 1500*time.Millisecond, 2, false, nil)
 
 	tcp, ok := p.(*TCPProbe)
 	if !ok {
@@ -212,6 +226,77 @@ func TestTCPProbeRunSuccess(t *testing.T) {
 	}
 }
 
+// TestTCPProbeRunUsesEntryPort verifies that a target-specific port overrides the configured port.
+func TestTCPProbeRunUsesEntryPort(t *testing.T) {
+	t.Parallel()
+
+	defaultPort := getUnusedTCPPort(t)
+	targetListener, targetPort := startTCPListener(t)
+	defer func() { _ = targetListener.Close() }()
+	targetStop := make(chan struct{})
+	defer close(targetStop)
+	acceptLoop(t, targetListener, targetStop)
+
+	p := &TCPProbe{
+		port:        defaultPort,
+		dynamicPort: true,
+		timeout:     2 * time.Second,
+		tries:       1,
+		dialer:      net.Dialer{Timeout: 2 * time.Second},
+	}
+
+	entry := mustEntry(t, "127.0.0.1")
+	entry.Port = targetPort
+
+	got, err := p.Run(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	res, ok := got.(TCPResult)
+	if !ok {
+		t.Fatalf("Run() result type = %T, want %T", got, TCPResult{})
+	}
+	if res.Port != targetPort {
+		t.Fatalf("Port = %d, want target port %d (configured port was %d)", res.Port, targetPort, defaultPort)
+	}
+}
+
+// TestTCPProbeRunUsesConfiguredPortWhenDynamicPortIsDisabled verifies that the configured port is used when dynamic ports are off.
+func TestTCPProbeRunUsesConfiguredPortWhenDynamicPortIsDisabled(t *testing.T) {
+	t.Parallel()
+
+	defaultListener, defaultPort := startTCPListener(t)
+	defer func() { _ = defaultListener.Close() }()
+	defaultStop := make(chan struct{})
+	defer close(defaultStop)
+	acceptLoop(t, defaultListener, defaultStop)
+
+	targetPort := getUnusedTCPPort(t)
+	p := &TCPProbe{
+		port:    defaultPort,
+		timeout: 2 * time.Second,
+		tries:   1,
+		dialer:  net.Dialer{Timeout: 2 * time.Second},
+	}
+
+	entry := mustEntry(t, "127.0.0.1")
+	entry.Port = targetPort
+
+	got, err := p.Run(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	res, ok := got.(TCPResult)
+	if !ok {
+		t.Fatalf("Run() result type = %T, want %T", got, TCPResult{})
+	}
+	if res.Port != defaultPort {
+		t.Fatalf("Port = %d, want configured port %d (target port was %d)", res.Port, defaultPort, targetPort)
+	}
+}
+
 // TestTCPProbeRunConnectionRefusedFailsFast verifies that non-timeout errors
 // (like connection refused) fail immediately without exhausting all retry attempts.
 func TestTCPProbeRunConnectionRefusedFailsFast(t *testing.T) {
@@ -290,7 +375,7 @@ func TestIsTimeout(t *testing.T) {
 func TestNewTCPProbePortOverflowFallsBackTo80(t *testing.T) {
 	t.Parallel()
 
-	p := NewTCPProbe(strconv.Itoa(70000), time.Second, 1, nil)
+	p := NewTCPProbe(strconv.Itoa(70000), time.Second, 1, false, nil)
 
 	tcp, ok := p.(*TCPProbe)
 	if !ok {

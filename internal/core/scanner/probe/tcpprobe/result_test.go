@@ -58,6 +58,86 @@ func TestTCPResultKey(t *testing.T) {
 	}
 }
 
+// TestTCPResultKeyPreservesInputTargetAndCheckedPort ensures target identity
+// is not lost when multiple requested ports fall back to the same configured port.
+func TestTCPResultKeyPreservesInputTargetAndCheckedPort(t *testing.T) {
+	t.Parallel()
+
+	base := mustEntry(t, "192.0.2.10")
+	port8443 := base
+	port8443.Port = 8443
+	port9443 := base
+	port9443.Port = 9443
+
+	first := TCPResult{Entry: port8443, Port: 443}
+	second := TCPResult{Entry: port9443, Port: 443}
+	bare := TCPResult{Entry: base, Port: 443}
+	same := TCPResult{Entry: port8443, Port: 443}
+
+	if first.Key() == second.Key() {
+		t.Fatal("different input target ports collapsed into the same key")
+	}
+	if first.Key() == bare.Key() {
+		t.Fatal("port-qualified target collapsed into the bare target key")
+	}
+	if first.Key() != same.Key() {
+		t.Fatal("same input target and checked port produced different keys")
+	}
+
+	parsed, err := parseTCPResult(first.ToRecord())
+	if err != nil {
+		t.Fatalf("parseTCPResult(ToRecord()) error = %v", err)
+	}
+	roundTripped, ok := parsed.(TCPResult)
+	if !ok {
+		t.Fatalf("parsed result type = %T, want TCPResult", parsed)
+	}
+	if roundTripped.Key() != first.Key() {
+		t.Fatalf("round-tripped Key() = %q, want %q", roundTripped.Key(), first.Key())
+	}
+}
+
+// TestTCPResultHostDisplaysCheckedPort shows the actual checked port for
+// port-qualified inputs while keeping bare-IP display unchanged.
+func TestTCPResultHostDisplaysCheckedPort(t *testing.T) {
+	t.Parallel()
+
+	bare := mustEntry(t, "192.0.2.10")
+	qualified := bare
+	qualified.Port = 8443
+
+	tests := []struct {
+		name string
+		in   TCPResult
+		want string
+	}{
+		{
+			name: "bare target remains bare",
+			in:   TCPResult{Entry: bare, Port: 443},
+			want: "192.0.2.10",
+		},
+		{
+			name: "port-qualified target displays checked port",
+			in:   TCPResult{Entry: qualified, Port: 443},
+			want: "192.0.2.10:443",
+		},
+		{
+			name: "missing checked port retains input port",
+			in:   TCPResult{Entry: qualified},
+			want: "192.0.2.10:8443",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.in.Host(); got != tt.want {
+				t.Fatalf("Host() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestTCPResultKeyType checks tcp result key type.
 func TestTCPResultKeyType(t *testing.T) {
 	t.Parallel()
@@ -73,9 +153,13 @@ func TestTCPResultKeyType(t *testing.T) {
 func TestTCPResultEqual(t *testing.T) {
 	t.Parallel()
 
-	r1 := TCPResult{Entry: mustEntry(t, "198.51.100.7")}
-	r2 := TCPResult{Entry: mustEntry(t, "198.51.100.7")}
-	r3 := TCPResult{Entry: mustEntry(t, "198.51.100.8")}
+	r1 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 443}
+	r2 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 443}
+	r3 := TCPResult{Entry: mustEntry(t, "198.51.100.8"), Port: 443}
+	r4 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 8443}
+	entryWithPort := mustEntry(t, "198.51.100.7")
+	entryWithPort.Port = 443
+	r5 := TCPResult{Entry: entryWithPort, Port: 443}
 
 	if !r1.Equal(r2) {
 		t.Fatal("Equal() = false, want true for same target")
@@ -83,6 +167,12 @@ func TestTCPResultEqual(t *testing.T) {
 
 	if r1.Equal(r3) {
 		t.Fatal("Equal() = true, want false for different target")
+	}
+	if r1.Equal(r4) {
+		t.Fatal("Equal() = true, want false for the same IP on different ports")
+	}
+	if r1.Equal(r5) {
+		t.Fatal("Equal() = true, want false for a bare target and a port-qualified target")
 	}
 }
 

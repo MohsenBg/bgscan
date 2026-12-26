@@ -17,26 +17,29 @@ import (
 // TCPProbe verifies Layer-4 reachability and measures handshake RTT without
 // making assumptions about the application-layer protocol.
 type TCPProbe struct {
-	log     *logger.Logger
-	port    uint16
-	timeout time.Duration
-	dialer  net.Dialer
-	tries   uint16
+	log         *logger.Logger
+	port        uint16
+	timeout     time.Duration
+	dialer      net.Dialer
+	tries       uint16
+	dynamicPort bool
 }
 
 // NewTCPProbe creates a TCPProbe targeting the specified port.
-// If the port string is invalid or out of range, it defaults to 80.
-func NewTCPProbe(port string, timeout time.Duration, tries uint16, log *logger.Logger) probe.Probe {
+// If dynamicPort is enabled, a nonzero target port overrides the configured port.
+// If the configured port is invalid or out of range, it defaults to 80.
+func NewTCPProbe(port string, timeout time.Duration, tries uint16, dynamicPort bool, log *logger.Logger) probe.Probe {
 	p, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
 		p = 80
 	}
 
 	return &TCPProbe{
-		log:     log,
-		port:    uint16(p),
-		tries:   tries,
-		timeout: timeout,
+		log:         log,
+		port:        uint16(p),
+		tries:       tries,
+		dynamicPort: dynamicPort,
+		timeout:     timeout,
 		dialer: net.Dialer{
 			Timeout: timeout,
 		},
@@ -67,7 +70,21 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 		return nil, err
 	}
 
-	address := net.JoinHostPort(entry.Host(), strconv.FormatUint(uint64(p.port), 10))
+	var host string
+	switch entry.Kind {
+	case target.KindIP:
+		host = entry.IP.Addr().String()
+	case target.KindDomain:
+		host = entry.Domain
+	default:
+		return nil, fmt.Errorf("unsupported target kind %s", entry.Kind)
+	}
+
+	port := p.port
+	if p.dynamicPort && entry.Port != 0 {
+		port = entry.Port
+	}
+	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))
 	var lastErr error
 
 	for i := 0; i < int(p.tries); i++ {
@@ -90,7 +107,7 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 
 		return TCPResult{
 			Entry:   entry,
-			Port:    p.port,
+			Port:    port,
 			Latency: rtt,
 			Tries:   i + 1,
 		}, nil

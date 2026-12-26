@@ -94,6 +94,20 @@ func TestNewTCPProbeValidPort(t *testing.T) {
 	}
 }
 
+// TestNewTCPProbeDynamicPort checks that the dynamic port option is stored.
+func TestNewTCPProbeDynamicPort(t *testing.T) {
+	t.Parallel()
+
+	p := NewTCPProbe("443", time.Second, 1, true, nil)
+	tcp, ok := p.(*TCPProbe)
+	if !ok {
+		t.Fatalf("NewTCPProbe() type = %T, want *TCPProbe", p)
+	}
+	if !tcp.dynamicPort {
+		t.Fatal("dynamicPort = false, want true")
+	}
+}
+
 // TestNewTCPProbeInvalidPortFallsBackTo80 checks new tcp probe invalid port falls back to 80.
 func TestNewTCPProbeInvalidPortFallsBackTo80(t *testing.T) {
 	t.Parallel()

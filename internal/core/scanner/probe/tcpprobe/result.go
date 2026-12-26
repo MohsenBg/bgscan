@@ -30,7 +30,11 @@ type TCPResult struct {
 
 // Key returns the identity of the original target and the port that was checked.
 func (r TCPResult) Key() string {
-	return r.Entry.Key() + "\x00" + strconv.FormatUint(uint64(r.Port), 10)
+	key := r.Entry.Key()
+	if r.Port == 0 {
+		return key
+	}
+	return key + "\x00" + strconv.FormatUint(uint64(r.Port), 10)
 }
 
 // KeyType implements result.Result, identifying this as an IP-based key.

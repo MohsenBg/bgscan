@@ -171,8 +171,8 @@ func TestTCPResultEqual(t *testing.T) {
 	if r1.Equal(r4) {
 		t.Fatal("Equal() = true, want false for the same IP on different ports")
 	}
-	if !r1.Equal(r5) {
-		t.Fatal("Equal() = false, want true for the same IP and port")
+	if r1.Equal(r5) {
+		t.Fatal("Equal() = true, want false for a bare target and a port-qualified target")
 	}
 }
 

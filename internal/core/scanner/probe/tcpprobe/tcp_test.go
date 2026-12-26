@@ -230,12 +230,7 @@ func TestTCPProbeRunSuccess(t *testing.T) {
 func TestTCPProbeRunUsesEntryPort(t *testing.T) {
 	t.Parallel()
 
-	defaultListener, defaultPort := startTCPListener(t)
-	defer func() { _ = defaultListener.Close() }()
-	defaultStop := make(chan struct{})
-	defer close(defaultStop)
-	acceptLoop(t, defaultListener, defaultStop)
-
+	defaultPort := getUnusedTCPPort(t)
 	targetListener, targetPort := startTCPListener(t)
 	defer func() { _ = targetListener.Close() }()
 	targetStop := make(chan struct{})
@@ -277,12 +272,7 @@ func TestTCPProbeRunUsesConfiguredPortWhenDynamicPortIsDisabled(t *testing.T) {
 	defer close(defaultStop)
 	acceptLoop(t, defaultListener, defaultStop)
 
-	targetListener, targetPort := startTCPListener(t)
-	defer func() { _ = targetListener.Close() }()
-	targetStop := make(chan struct{})
-	defer close(targetStop)
-	acceptLoop(t, targetListener, targetStop)
-
+	targetPort := getUnusedTCPPort(t)
 	p := &TCPProbe{
 		port:    defaultPort,
 		timeout: 2 * time.Second,

@@ -21,12 +21,14 @@ type TCPProbe struct {
 	port    uint16
 	timeout time.Duration
 	dialer  net.Dialer
-	tries   uint16
+	tries       uint16
+	dynamicPort bool
 }
 
 // NewTCPProbe creates a TCPProbe targeting the specified port.
-// If the port string is invalid or out of range, it defaults to 80.
-func NewTCPProbe(port string, timeout time.Duration, tries uint16, log *logger.Logger) probe.Probe {
+// If dynamicPort is enabled, a nonzero target port overrides the configured port.
+// If the configured port is invalid or out of range, it defaults to 80.
+func NewTCPProbe(port string, timeout time.Duration, tries uint16, dynamicPort bool, log *logger.Logger) probe.Probe {
 	p, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
 		p = 80
@@ -35,8 +37,9 @@ func NewTCPProbe(port string, timeout time.Duration, tries uint16, log *logger.L
 	return &TCPProbe{
 		log:     log,
 		port:    uint16(p),
-		tries:   tries,
-		timeout: timeout,
+		tries:       tries,
+		dynamicPort: dynamicPort,
+		timeout:     timeout,
 		dialer: net.Dialer{
 			Timeout: timeout,
 		},
@@ -78,7 +81,7 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 	}
 
 	port := p.port
-	if entry.Port != 0 {
+	if p.dynamicPort && entry.Port != 0 {
 		port = entry.Port
 	}
 	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))

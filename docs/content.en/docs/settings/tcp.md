@@ -17,7 +17,8 @@ The TCP probe connects to a specific port on each target and records the handsha
 
 | Setting | Default | Range | Description |
 |---|---|---|---|
-| `port` | `443` | 1 to 65535 | The TCP port to use when a target does not include its own port |
+| `port` | `443` | 1 to 65535 | The default TCP port when a target does not include one |
+| `dynamic_port` | `false` | true/false | Use the port written beside each target IP |
 | `timeout` | `2000` | 100 to 30000 | The maximum wait for a connection, in milliseconds |
 | `workers` | Depends on the platform | 1 to 5000 | The number of concurrent connection attempts |
 | `tries` | `1` | 1 to 10 | The number of attempts for each target |
@@ -38,6 +39,16 @@ Common ports are:
 - `22` for SSH
 
 You can of course enter any port you want to check.
+
+## Dynamic port
+
+```toml
+dynamic_port = true
+```
+
+When enabled, BGScan uses the port written beside each target in the IP list. For example, `192.168.1.10:8443` is checked on port `8443`. Targets without an explicit port continue to use the configured `port` value.
+
+This setting is disabled by default, so existing scans keep using the configured TCP port until you enable it.
 
 ## Timeout
 

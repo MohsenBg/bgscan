@@ -46,6 +46,7 @@ func (s *scanner) BuildTCPStage(ctx context.Context, hooks ...engine.ScanHooks) 
 		fmt.Sprint(cfg.Port),
 		cfg.Timeout.Duration(),
 		cfg.Tries,
+		cfg.DynamicPort,
 		s.log.With("probe", "tcp"),
 	)
 

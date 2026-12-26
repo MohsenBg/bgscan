@@ -31,7 +31,7 @@ The input file must be a plain `.txt` file with **one entry per line**. Both IPv
 - You can add a port to an IP target. Put IPv6 addresses in brackets when adding a port.
 - A port added to a CIDR range is used for every address in that range.
 
-When a target has no port, the scanner uses the port from the relevant scan settings. TCP uses an inline target port when one is provided. HTTP uses its existing `dynamic_port` setting to decide whether to use the target port.
+When a target has no port, the scanner uses the port from the relevant scan settings. For TCP, turn on `dynamic_port` in TCP Settings to use ports written beside target IPs. HTTP has its own `dynamic_port` setting.
 
 > **About large IPv6 ranges:** A prefix such as ` /32` has more than 2^96 addresses. bgscan expands CIDR ranges during the scan, but scanning such a large range to completion is not practical. To limit the number of addresses that are checked, set the `max_ips_to_test` value in [General settings](../settings/general.md).
 

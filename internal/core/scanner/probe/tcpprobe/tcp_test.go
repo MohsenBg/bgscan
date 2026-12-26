@@ -212,6 +212,46 @@ func TestTCPProbeRunSuccess(t *testing.T) {
 	}
 }
 
+// TestTCPProbeRunUsesEntryPort verifies that a target-specific port overrides the configured port.
+func TestTCPProbeRunUsesEntryPort(t *testing.T) {
+	t.Parallel()
+
+	defaultListener, defaultPort := startTCPListener(t)
+	defer func() { _ = defaultListener.Close() }()
+	defaultStop := make(chan struct{})
+	defer close(defaultStop)
+	acceptLoop(t, defaultListener, defaultStop)
+
+	targetListener, targetPort := startTCPListener(t)
+	defer func() { _ = targetListener.Close() }()
+	targetStop := make(chan struct{})
+	defer close(targetStop)
+	acceptLoop(t, targetListener, targetStop)
+
+	p := &TCPProbe{
+		port:    defaultPort,
+		timeout: 2 * time.Second,
+		tries:   1,
+		dialer:  net.Dialer{Timeout: 2 * time.Second},
+	}
+
+	entry := mustEntry(t, "127.0.0.1")
+	entry.Port = targetPort
+
+	got, err := p.Run(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	res, ok := got.(TCPResult)
+	if !ok {
+		t.Fatalf("Run() result type = %T, want %T", got, TCPResult{})
+	}
+	if res.Port != targetPort {
+		t.Fatalf("Port = %d, want target port %d (configured port was %d)", res.Port, targetPort, defaultPort)
+	}
+}
+
 // TestTCPProbeRunConnectionRefusedFailsFast verifies that non-timeout errors
 // (like connection refused) fail immediately without exhausting all retry attempts.
 func TestTCPProbeRunConnectionRefusedFailsFast(t *testing.T) {

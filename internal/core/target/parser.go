@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -52,6 +53,33 @@ func StreamCIDR(ctx context.Context, row Entry, limit uint64, count *uint64, out
 	return nil
 }
 
+// parseIPTarget parses an IP or CIDR with an optional port. IPv6 addresses
+// must be bracketed when a port is supplied, for example [2001:db8::1]:443.
+func parseIPTarget(raw string) (Entry, bool, error) {
+	if ip, ok := netutil.ParseIPOrCIDR(raw); ok {
+		return NewEnabled(ip), true, nil
+	}
+
+	host, portText, err := net.SplitHostPort(raw)
+	if err != nil {
+		return Entry{}, false, nil
+	}
+
+	ip, ok := netutil.ParseIPOrCIDR(host)
+	if !ok {
+		return Entry{}, false, nil
+	}
+
+	port, ok := netutil.ParsePort(portText)
+	if !ok || port == 0 {
+		return Entry{}, true, fmt.Errorf("invalid port %q", portText)
+	}
+
+	entry := NewEnabled(ip)
+	entry.Port = port
+	return entry, true, nil
+}
+
 // ParseRecord parses one stored target list row, which always has four
 // fields: value, port, path, and enable.
 func ParseRecord(rec []string) (Entry, error) {
@@ -64,10 +92,11 @@ func ParseRecord(rec []string) (Entry, error) {
 		return Entry{}, fmt.Errorf("empty target")
 	}
 
-	var entry Entry
-	if ip, ok := netutil.ParseIPOrCIDR(raw); ok {
-		entry = NewEnabled(ip)
-	} else {
+	entry, isIP, err := parseIPTarget(raw)
+	if err != nil {
+		return Entry{}, fmt.Errorf("invalid target %q: %w", raw, err)
+	}
+	if !isIP {
 		if err := netutil.ValidateDomain(raw); err != nil {
 			return Entry{}, fmt.Errorf("invalid domain %q: %w", raw, err)
 		}
@@ -84,7 +113,12 @@ func ParseRecord(rec []string) (Entry, error) {
 	if !ok {
 		return Entry{}, fmt.Errorf("invalid port %q", rec[1])
 	}
-	entry.Port = port
+	if entry.Port != 0 && port != 0 && entry.Port != port {
+		return Entry{}, fmt.Errorf("conflicting target ports %d and %d", entry.Port, port)
+	}
+	if port != 0 {
+		entry.Port = port
+	}
 
 	entry.Path = netutil.NormalizePath(rec[2])
 	if err := netutil.ValidatePath(entry.Path); err != nil {

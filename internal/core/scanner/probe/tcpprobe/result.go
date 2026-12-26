@@ -28,8 +28,14 @@ type TCPResult struct {
 	Tries        int // Number of connection attempts made.
 }
 
-// Key returns the identity of the probed target with probe index prefix.
-func (r TCPResult) Key() string { return r.Entry.Key() }
+// Key returns the identity of the probed target and the port that was checked.
+func (r TCPResult) Key() string {
+	entry := r.Entry
+	if r.Port != 0 {
+		entry.Port = r.Port
+	}
+	return entry.Key()
+}
 
 // KeyType implements result.Result, identifying this as an IP-based key.
 func (r TCPResult) KeyType() target.Kind {

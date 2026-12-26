@@ -17,7 +17,7 @@ The TCP probe connects to a specific port on each target and records the handsha
 
 | Setting | Default | Range | Description |
 |---|---|---|---|
-| `port` | `443` | 1 to 65535 | The destination TCP port |
+| `port` | `443` | 1 to 65535 | The TCP port to use when a target does not include its own port |
 | `timeout` | `2000` | 100 to 30000 | The maximum wait for a connection, in milliseconds |
 | `workers` | Depends on the platform | 1 to 5000 | The number of concurrent connection attempts |
 | `tries` | `1` | 1 to 10 | The number of attempts for each target |
@@ -29,7 +29,9 @@ The TCP probe connects to a specific port on each target and records the handsha
 port = 80
 ```
 
-The TCP port checked on each target. Common ports are:
+The TCP port used when a target does not include a port in its IP list. If a target includes one, such as `192.168.1.10:8443`, TCP uses that port instead.
+
+Common ports are:
 
 - `80` for HTTP
 - `443` for HTTPS

@@ -51,6 +51,41 @@ func TestParseRecord(t *testing.T) {
 			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Port: 8080, Enable: true},
 		},
 		{
+			name:  "IPv4WithInlinePort",
+			input: []string{"8.8.8.8:8080", "", "", "1"},
+			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Port: 8080, Enable: true},
+		},
+		{
+			name:  "IPv4CIDRWithInlinePort",
+			input: []string{"10.0.0.5/24:443", "", "", "1"},
+			want:  Entry{IP: mustPrefix(t, "10.0.0.0/24"), Port: 443, Enable: true},
+		},
+		{
+			name:  "IPv6WithInlinePort",
+			input: []string{"[2001:db8::1]:8443", "", "", "1"},
+			want:  Entry{IP: mustPrefix(t, "2001:db8::1/128"), Port: 8443, Enable: true},
+		},
+		{
+			name:  "IPv6CIDRWithInlinePort",
+			input: []string{"[2001:db8::5/64]:443", "", "", "1"},
+			want:  Entry{IP: mustPrefix(t, "2001:db8::/64"), Port: 443, Enable: true},
+		},
+		{
+			name:    "ConflictingInlineAndCSVPorts",
+			input:   []string{"8.8.8.8:443", "8443", "", "1"},
+			wantErr: true,
+		},
+		{
+			name:    "InvalidInlinePort",
+			input:   []string{"8.8.8.8:70000", "", "", "1"},
+			wantErr: true,
+		},
+		{
+			name:    "ZeroInlinePort",
+			input:   []string{"8.8.8.8:0", "", "", "1"},
+			wantErr: true,
+		},
+		{
 			name:  "IPWithPortAndPath",
 			input: []string{"8.8.8.8", "443", "/resolve", "1"},
 			want:  Entry{IP: mustPrefix(t, "8.8.8.8/32"), Port: 443, Path: "/resolve", Enable: true},
@@ -208,6 +243,16 @@ func TestParseInputRecord(t *testing.T) {
 			name:  "OneColumnDefaultsEnabled",
 			input: []string{"1.1.1.1"},
 			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
+		},
+		{
+			name:  "IPv4WithInlinePort",
+			input: []string{"1.1.1.1:443"},
+			want:  Entry{IP: mustPrefix(t, "1.1.1.1/32"), Port: 443, Enable: true},
+		},
+		{
+			name:  "IPv6WithInlinePort",
+			input: []string{"[2001:db8::1]:443"},
+			want:  Entry{IP: mustPrefix(t, "2001:db8::1/128"), Port: 443, Enable: true},
 		},
 		{
 			name:  "TwoColumnsEnable",

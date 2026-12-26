@@ -67,7 +67,21 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 		return nil, err
 	}
 
-	address := net.JoinHostPort(entry.Host(), strconv.FormatUint(uint64(p.port), 10))
+	var host string
+	switch entry.Kind {
+	case target.KindIP:
+		host = entry.IP.Addr().String()
+	case target.KindDomain:
+		host = entry.Domain
+	default:
+		return nil, fmt.Errorf("unsupported target kind %s", entry.Kind)
+	}
+
+	port := p.port
+	if entry.Port != 0 {
+		port = entry.Port
+	}
+	address := net.JoinHostPort(host, strconv.FormatUint(uint64(port), 10))
 	var lastErr error
 
 	for i := 0; i < int(p.tries); i++ {
@@ -90,7 +104,7 @@ func (p *TCPProbe) Run(ctx context.Context, entry target.Entry) (result.Result, 
 
 		return TCPResult{
 			Entry:   entry,
-			Port:    p.port,
+			Port:    port,
 			Latency: rtt,
 			Tries:   i + 1,
 		}, nil

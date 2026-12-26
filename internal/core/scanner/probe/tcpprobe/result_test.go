@@ -73,9 +73,13 @@ func TestTCPResultKeyType(t *testing.T) {
 func TestTCPResultEqual(t *testing.T) {
 	t.Parallel()
 
-	r1 := TCPResult{Entry: mustEntry(t, "198.51.100.7")}
-	r2 := TCPResult{Entry: mustEntry(t, "198.51.100.7")}
-	r3 := TCPResult{Entry: mustEntry(t, "198.51.100.8")}
+	r1 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 443}
+	r2 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 443}
+	r3 := TCPResult{Entry: mustEntry(t, "198.51.100.8"), Port: 443}
+	r4 := TCPResult{Entry: mustEntry(t, "198.51.100.7"), Port: 8443}
+	entryWithPort := mustEntry(t, "198.51.100.7")
+	entryWithPort.Port = 443
+	r5 := TCPResult{Entry: entryWithPort, Port: 443}
 
 	if !r1.Equal(r2) {
 		t.Fatal("Equal() = false, want true for same target")
@@ -83,6 +87,12 @@ func TestTCPResultEqual(t *testing.T) {
 
 	if r1.Equal(r3) {
 		t.Fatal("Equal() = true, want false for different target")
+	}
+	if r1.Equal(r4) {
+		t.Fatal("Equal() = true, want false for the same IP on different ports")
+	}
+	if !r1.Equal(r5) {
+		t.Fatal("Equal() = false, want true for the same IP and port")
 	}
 }
 

@@ -61,6 +61,11 @@ func TestParseRecord(t *testing.T) {
 			want:  Entry{IP: mustPrefix(t, "10.0.0.0/24"), Port: 443, Enable: true},
 		},
 		{
+			name:  "IPv6",
+			input: []string{"2001:db8::1", "", "", "1"},
+			want:  Entry{IP: mustPrefix(t, "2001:db8::1/128"), Enable: true},
+		},
+		{
 			name:  "IPv6WithInlinePort",
 			input: []string{"[2001:db8::1]:8443", "", "", "1"},
 			want:  Entry{IP: mustPrefix(t, "2001:db8::1/128"), Port: 8443, Enable: true},

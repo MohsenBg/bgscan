@@ -214,7 +214,7 @@ Each probe is implemented in its own subpackage under `scanner/probe`:
 | Package | Probe type | Constructor |
 |---|---|---|
 | `icmpprobe` | Checks the ICMP response over IPv4 and IPv6 | `NewICMPProbe(Options)` |
-| `tcpprobe` | Checks a TCP connection | `NewTCPProbe(port, timeout, tries)` |
+| `tcpprobe` | Checks a TCP connection | `NewTCPProbe(port, timeout, tries, dynamicPort)` |
 | `httpprobe` | Checks HTTP/1.1 and HTTP/2 through ALPN | `NewHTTPProbe(req, acceptedCodes)` |
 | `httpprobe` | Checks HTTP/3 over QUIC | `NewHTTP3Probe(req, acceptedCodes)` |
 | `resolveprobe` | Checks a DNS resolver with DPI detection | `NewResolverProbe(*DNSRequest)` |

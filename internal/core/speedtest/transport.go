@@ -2,11 +2,14 @@ package speedtest
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/MohsenBg/bgscan/internal/core/netutil"
 )
 
 type httpClientConfig struct {
@@ -22,7 +25,8 @@ const connectTimeout = 10 * time.Second
 
 func newHTTPClient(cfg httpClientConfig) (*http.Client, error) {
 	transport := &http.Transport{
-		ForceAttemptHTTP2:     true,
+		ForceAttemptHTTP2:     false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
 		MaxIdleConns:          10,
 		MaxIdleConnsPerHost:   10,
 		MaxConnsPerHost:       10,
@@ -51,7 +55,7 @@ func newHTTPClient(cfg httpClientConfig) (*http.Client, error) {
 
 	default:
 		proxyURL, err := url.Parse(
-			fmt.Sprintf("socks5://127.0.0.1:%d", cfg.ProxyPort),
+			fmt.Sprintf("socks5://%s:%d", netutil.LoopbackHost, cfg.ProxyPort),
 		)
 		if err != nil {
 			return nil, fmt.Errorf(

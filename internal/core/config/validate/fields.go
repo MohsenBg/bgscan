@@ -33,7 +33,7 @@ const (
 	FieldProbePerSec               Field = "ProbePerSec"
 	FieldProtocol                  Field = "Protocol"
 	FieldResultBaseDir             Field = "ResultBaseDir"
-	FieldMode                      Field = "Mode"
+	FieldScanMode                  Field = "ScanMode"
 	FieldServerName                Field = "ServerName"
 	FieldSpeedTestConcurrency      Field = "SpeedTestConcurrency"
 	FieldSpeedTestDownloadSize     Field = "SpeedTestDownloadSize"

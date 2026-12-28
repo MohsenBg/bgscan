@@ -37,15 +37,15 @@ type Mode interface {
 
 // NewMode picks the mode once, at construction time.
 func NewMode(cfg config.HTTPConfig, s Settings) (Mode, error) {
-	parsed, err := config.ParseHTTPMode(string(cfg.Mode))
+	parsed, err := config.ParseHTTPScanMode(string(cfg.ScanMode))
 	if err != nil {
 		return nil, err
 	}
 
 	switch parsed {
-	case config.HTTPModeHost:
+	case config.HTTPScanModeCDN:
 		return NewHostMode(cfg, s)
-	case config.HTTPModeTarget:
+	case config.HTTPScanModeDirect:
 		return NewDirectMode(cfg, s), nil
 	default:
 		return nil, fmt.Errorf("unsupported HTTP mode %q", parsed)

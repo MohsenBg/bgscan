@@ -8,52 +8,51 @@ import (
 	"github.com/MohsenBg/bgscan/internal/logger"
 )
 
-// HTTPMode selects how the HTTP probe picks the host it connects to.
-type HTTPMode string
+// HTTPScanMode selects how the HTTP probe builds each request.
+type HTTPScanMode string
 
 const (
-	HTTPModeTarget HTTPMode = "target" // HTTPModeTarget uses each target's own address and port.
-	HTTPModeHost   HTTPMode = "host"   // HTTPModeHost connects to the configured Host for every target.
+	HTTPScanModeDirect HTTPScanMode = "direct" // direct probes each target's own host and path.
+	HTTPScanModeCDN    HTTPScanMode = "cdn"    // cdn scans target IPs with the configured Host and SNI.
 )
 
-// ParseHTTPMode converts a raw mode string into an HTTPMode.
-// An empty value means the default mode (host), so config files written
-// before the mode field existed keep their previous behavior.
-func ParseHTTPMode(s string) (HTTPMode, error) {
-	mode := HTTPMode(strings.ToLower(strings.TrimSpace(s)))
+// ParseHTTPScanMode converts a raw scan-mode string into an HTTPScanMode.
+// An empty value means the default mode (cdn).
+func ParseHTTPScanMode(s string) (HTTPScanMode, error) {
+	mode := HTTPScanMode(strings.ToLower(strings.TrimSpace(s)))
 
 	switch mode {
 	case "":
-		return HTTPModeHost, nil
-	case HTTPModeHost, HTTPModeTarget:
+		return HTTPScanModeCDN, nil
+	case HTTPScanModeCDN, HTTPScanModeDirect:
 		return mode, nil
 	default:
 		return "", fmt.Errorf(
-			"invalid HTTP mode %q: want %q or %q",
+			"invalid HTTP scan mode %q: want %q or %q",
 			s,
-			HTTPModeHost,
-			HTTPModeTarget,
+			HTTPScanModeCDN,
+			HTTPScanModeDirect,
 		)
 	}
 }
 
 // HTTPConfig defines configuration for HTTP probing and TLS validation.
 type HTTPConfig struct {
-	Workers             int        `toml:"workers" comment:"Concurrent HTTP workers. Range: 1-1000."`
-	Mode                HTTPMode   `toml:"mode" comment:"Target mode: target or host."`
-	Host                string     `toml:"host" comment:"Hostname used as HTTP Host and TLS SNI when applicable."`
-	ServerName          string     `toml:"server_name" comment:"TLS SNI override. Empty = use Host when applicable."`
-	Port                int        `toml:"port" comment:"Default HTTP port. Used when dynamic port is disabled or the target has no port."`
-	DynamicPort         bool       `toml:"dynamic_port" comment:"Use the target's port when available; otherwise fall back to the configured Port."`
-	Protocol            string     `toml:"protocol" comment:"Protocol: http or https."`
-	Version             string     `toml:"version" comment:"HTTP version: h1, h2, h1,h2, h3."`
-	Fingerprint         string     `toml:"fingerprint" comment:"uTLS fingerprint. Empty = standard crypto/tls."`
-	TLSValidation       bool       `toml:"tls_validation" comment:"Validate TLS certificates."`
-	MinTLSVersion       string     `toml:"min_tls_version" comment:"Minimum TLS version."`
-	MaxTLSVersion       string     `toml:"max_tls_version" comment:"Maximum TLS version."`
-	Timeout             DurationMS `toml:"timeout" comment:"Maximum HTTP response wait, in ms."`
-	OutputPrefix        string     `toml:"output_prefix" comment:"Filename prefix for result files."`
-	AcceptedStatusCodes []int      `toml:"accepted_status_codes" comment:"HTTP status codes to accept. Empty = accept all."`
+	Workers             int          `toml:"workers" comment:"Concurrent HTTP workers. Range: 1-1000."`
+	ScanMode            HTTPScanMode `toml:"scan_mode" comment:"HTTP scan mode: cdn (target IP + configured Host/SNI) or direct (each target as written)."`
+	Host                string       `toml:"host" comment:"Fixed Host header and default SNI used in cdn scan mode."`
+	ServerName          string       `toml:"server_name" comment:"TLS SNI override. Empty = use Host when applicable."`
+	Port                int          `toml:"port" comment:"Default HTTP port. Used when dynamic port is disabled or the target has no port."`
+	DynamicPort         bool         `toml:"dynamic_port" comment:"Use the target's port when available; otherwise fall back to the configured Port."`
+	Protocol            string       `toml:"protocol" comment:"Protocol: http or https."`
+	Version             string       `toml:"version" comment:"HTTP version: h1, h2, h1,h2, h3."`
+	Fingerprint         string       `toml:"fingerprint" comment:"uTLS fingerprint. Empty = standard crypto/tls."`
+	TLSValidation       bool         `toml:"tls_validation" comment:"Validate TLS certificates."`
+	MinTLSVersion       string       `toml:"min_tls_version" comment:"Minimum TLS version."`
+	MaxTLSVersion       string       `toml:"max_tls_version" comment:"Maximum TLS version."`
+	Timeout             DurationMS   `toml:"timeout" comment:"Maximum HTTP response wait, in ms."`
+	OutputPrefix        string       `toml:"output_prefix" comment:"Filename prefix for result files."`
+	AcceptedStatusCodes []int        `toml:"accepted_status_codes" comment:"HTTP status codes to accept. Empty = accept all."`
 }
 
 // DefaultHTTPConfig returns the default HTTP settings for the detected
@@ -85,7 +84,7 @@ func DefaultHTTPConfig(log *logger.Logger) HTTPConfig {
 func httpBase() HTTPConfig {
 	return HTTPConfig{
 		Host:                "www.cloudflare.com",
-		Mode:                HTTPModeHost,
+		ScanMode:            HTTPScanModeCDN,
 		Port:                443,
 		Protocol:            "https",
 		Version:             "h1,h2",

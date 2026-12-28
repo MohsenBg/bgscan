@@ -13,9 +13,9 @@ var allowedProtocols = []string{
 	"https",
 }
 
-var allowedHTTPModes = []string{
-	string(config.HTTPModeHost),
-	string(config.HTTPModeTarget),
+var allowedHTTPScanModes = []string{
+	string(config.HTTPScanModeCDN),
+	string(config.HTTPScanModeDirect),
 }
 
 var allowedTLSVersions = []string{
@@ -66,8 +66,8 @@ func ValidateHTTP(cfg config.HTTPConfig) map[Field]error {
 		errs[FieldWorkers] = err
 	}
 
-	if err := checkEnum("Mode", string(cfg.Mode), allowedHTTPModes); err != nil {
-		errs[FieldMode] = err
+	if err := checkEnum("ScanMode", string(cfg.ScanMode), allowedHTTPScanModes); err != nil {
+		errs[FieldScanMode] = err
 	}
 
 	if err := checkHost("Host", cfg.Host); err != nil {
@@ -150,9 +150,9 @@ func NormalizeHTTP(cfg *config.HTTPConfig) []Warning {
 		&warns,
 	)
 
-	mode := string(cfg.Mode)
-	fixEnum("Mode", &mode, allowedHTTPModes, string(def.Mode), &warns)
-	cfg.Mode = config.HTTPMode(mode)
+	scanMode := string(cfg.ScanMode)
+	fixEnum("ScanMode", &scanMode, allowedHTTPScanModes, string(def.ScanMode), &warns)
+	cfg.ScanMode = config.HTTPScanMode(scanMode)
 
 	fixInt(
 		"Port",

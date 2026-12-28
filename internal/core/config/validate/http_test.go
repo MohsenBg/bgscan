@@ -14,7 +14,7 @@ func TestHTTPConfig(t *testing.T) {
 	makeValidHTTP := func() config.HTTPConfig {
 		return config.HTTPConfig{
 			Workers:             100,
-			Mode:                config.HTTPModeHost,
+			ScanMode:            config.HTTPScanModeCDN,
 			Host:                "example.com",
 			ServerName:          "example.com",
 			Port:                443,
@@ -69,15 +69,15 @@ func TestHTTPConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "Mode invalid",
+			name: "ScanMode invalid",
 			mutateCfg: func(c *config.HTTPConfig) {
-				c.Mode = "invalid"
+				c.ScanMode = "invalid"
 			},
-			wantErrKeys:   []Field{FieldMode},
+			wantErrKeys:   []Field{FieldScanMode},
 			wantWarnCount: 1,
 			checkFixed: func(t *testing.T, c *config.HTTPConfig) {
-				if c.Mode != def.Mode {
-					t.Errorf("Mode = %q, want %q", c.Mode, def.Mode)
+				if c.ScanMode != def.ScanMode {
+					t.Errorf("ScanMode = %q, want %q", c.ScanMode, def.ScanMode)
 				}
 			},
 		},

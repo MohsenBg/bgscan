@@ -53,7 +53,8 @@ var groupLabels = map[string]string{
 
 const (
 	descWorkers            = "The number of concurrent workers performing HTTP requests. Higher values increase scan speed at the cost of greater CPU and network utilization."
-	descHost               = "The target host or URL path used for the HTTP request. Can include a path (e.g., example.com/path), but the Host header will always use only the domain part."
+	descMode               = "CDN Scan connects to each target IP using the CDN Host and SNI below. Direct Request probes each target's own host and path."
+	descHost               = "Domain/Host header and default SNI used in CDN Scan mode."
 	descServerName         = "Optional TLS Server Name Indication (SNI) override. If left empty, the domain from the host field is used automatically."
 	descPort               = "The target port for the HTTP/HTTPS connection (e.g., 80 for HTTP, 443 for HTTPS)."
 	descProtocol           = "The application protocol to use for the scan: 'http' or 'https'."
@@ -306,6 +307,24 @@ func New(session *ui.Session, name string) *Model {
 		},
 		func(n int) { cfg.Workers = n })
 
+	mode := selectinput.New(session.Env(), "Select HTTP scan mode",
+		selectinput.WithValue(cfg.ScanMode),
+		selectinput.WithFocus[config.HTTPScanMode](),
+		selectinput.WithOptions(
+			huh.NewOption("CDN Scan", config.HTTPScanModeCDN),
+			huh.NewOption("Direct Request", config.HTTPScanModeDirect),
+		),
+		selectinput.WithValidation(func(v config.HTTPScanMode) error {
+			tmp := *cfg
+			tmp.ScanMode = v
+			return valField(tmp, validate.FieldScanMode)
+		}),
+		selectinput.WithOnSubmit(func(v config.HTTPScanMode) tea.Cmd {
+			cfg.ScanMode = v
+			return saveHTTP(session)
+		}),
+	)
+
 	host := newStringInput(session, "Enter target host", cfg.Host,
 		func(v string) error {
 			tmp := *cfg
@@ -326,6 +345,16 @@ func New(session *ui.Session, name string) *Model {
 			tmp.Port = n
 			return valField(tmp, validate.FieldPort)
 		}, func(n int) { cfg.Port = n })
+
+	dynamicPort := toggleinput.New(session.Env(), "Dynamic Port",
+		toggleinput.WithValue(cfg.DynamicPort),
+		toggleinput.WithFocus(),
+		toggleinput.WithLabels("Enabled", "Disabled"),
+		toggleinput.WithOnSubmit(func(v bool) tea.Cmd {
+			cfg.DynamicPort = v
+			return saveHTTP(session)
+		}),
+	)
 
 	protocol := selectinput.New(session.Env(), "Protocol",
 		selectinput.WithValue(cfg.Protocol),
@@ -511,13 +540,16 @@ func New(session *ui.Session, name string) *Model {
 	}
 
 	isHTTPS := func() bool { return cfg.Protocol == "https" }
+	isCDNMode := func() bool { return cfg.ScanMode != config.HTTPScanModeDirect }
 	isStrictTLS := func() bool { return isHTTPS() && cfg.TLSValidation && !isHTTP3(cfg.Version) }
 	isUTLS := func() bool { return isHTTPS() && !isHTTP3(cfg.Version) }
 
 	fields := []inspector.Field{
 		{Name: "Workers", Description: descWorkers, Group: groupHTTP, Input: inspector.Adapt(workers), Visible: alwaysVisible, Format: inspector.FormatInt},
-		{Name: "Host", Description: descHost, Group: groupHTTP, Input: inspector.Adapt(host), Visible: alwaysVisible},
+		{Name: "Scan Mode", Description: descMode, Group: groupHTTP, Input: inspector.Adapt(mode), Visible: alwaysVisible},
+		{Name: "CDN Host", Description: descHost, Group: groupHTTP, Input: inspector.Adapt(host), Visible: isCDNMode},
 		{Name: "Port", Description: descPort, Group: groupHTTP, Input: inspector.Adapt(port), Visible: alwaysVisible},
+		{Name: "Dynamic Port", Description: "Use each target's port when available; otherwise fall back to the configured Port.", Group: groupHTTP, Input: inspector.Adapt(dynamicPort), Visible: alwaysVisible, Format: inspector.FormatBool},
 		{Name: "Protocol", Description: descProtocol, Group: groupHTTP, Input: inspector.Adapt(protocol), Visible: alwaysVisible},
 		{Name: "HTTP Version", Description: descHTTPVersion, Group: groupHTTP, Input: inspector.Adapt(httpVersion), Visible: isHTTPS},
 		{Name: "Timeout", Description: descTimeout, Group: groupHTTP, Input: inspector.Adapt(timeout), Visible: alwaysVisible, Format: inspector.FormatDurationMS},
@@ -525,7 +557,7 @@ func New(session *ui.Session, name string) *Model {
 		{Name: "TLS Fingerprint", Description: descFingerprint, Group: groupHTTP, Input: inspector.Adapt(fingerprint), Visible: isUTLS, Format: inspector.FormatText.OrEmpty("Native TLS")},
 
 		// Advanced TLS and status-code settings
-		{Name: "Server Name SNI", Description: descServerName, Group: groupAdvanceHTTPS, Input: inspector.Adapt(serverName), Visible: isHTTPS},
+		{Name: "Server Name SNI", Description: descServerName, Group: groupAdvanceHTTPS, Input: inspector.Adapt(serverName), Visible: isHTTPS, Format: inspector.FormatText.OrEmpty("Use host")},
 		{Name: "Min TLS Version", Description: descMinTLSVersion, Group: groupAdvanceHTTPS, Input: inspector.Adapt(minTLSVersion), Visible: isStrictTLS},
 		{Name: "Max TLS Version", Description: descMaxTLSVersion, Group: groupAdvanceHTTPS, Input: inspector.Adapt(maxTLSVersion), Visible: isStrictTLS},
 		{Name: "Prefix Output", Description: descOutputPrefix, Group: groupAdvanceHTTPS, Input: inspector.Adapt(prefixOutput), Visible: alwaysVisible},

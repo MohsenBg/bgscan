@@ -24,7 +24,7 @@ When the checks finish, press `Enter` to enter the program. Only an error readin
 The main menu has these options:
 
 | Option | Description |
-|--------|-------------|
+| -------- | ------------- |
 | **Run Scan** | Start a network scan |
 | **IP Files** | Choose and manage the IP files for scanning |
 | **Result Files** | View and manage saved results |
@@ -63,4 +63,3 @@ To run your first scan, follow these steps:
 - [Scan pipeline](../scanner/scan-pipeline/): how targets are filtered before the scan starts.
 - [IP lists](../scanner/ip-files/): how to import your own IPs.
 - [Settings](../settings/overview/): set the workers, timeouts, and output.
-- [User interface settings](../settings/ui/): set the theme, animation, table row count, and log level.

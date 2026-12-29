@@ -27,8 +27,6 @@ type XrayService interface {
 	ValidateConfig(context.Context, *xray.Config) error
 	// Start runs an Xray instance from a config.
 	Start(context.Context, *xray.Config) (xray.Instance, error)
-	// CloseShared releases process wide state shared by all instances.
-	CloseShared() error
 }
 
 // XrayProbe validates connectivity and performance through a temporary local
@@ -288,13 +286,6 @@ func (p *XrayProbe) Run(ctx context.Context, t target.Target) (result.Result, er
 	return res, nil
 }
 
-// Close releases process-global transport state shared by all Xray
-// instances (pooled dialers, stuck dials). Run's defer inst.Close() per IP
-// is not enough: globals outlive every instance.
-// Call once after a scan, when no concurrent Run is in flight.
 func (p *XrayProbe) Close() error {
-	if p.xray != nil {
-		return p.xray.CloseShared()
-	}
 	return nil
 }

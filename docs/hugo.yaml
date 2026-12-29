@@ -23,12 +23,12 @@ markup:
 
 languages:
   en:
-    languageName: 'English'
+    label: 'English'
     contentDir: 'content.en'
     weight: 1
 
   fa:
-    languageName: 'فارسی'
+    label: 'فارسی'
     contentDir: 'content.fa'
     weight: 2
     direction : 'rtl'

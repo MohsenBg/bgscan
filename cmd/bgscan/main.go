@@ -6,6 +6,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +21,8 @@ import (
 var Version = "dev"
 
 func main() {
+	log.SetOutput(io.Discard)
+
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(Version)
 		return

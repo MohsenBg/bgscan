@@ -87,8 +87,6 @@ func (s *fakeXrayService) Start(context.Context, *xray.Config) (xray.Instance, e
 	return s.instance, nil
 }
 
-func (s *fakeXrayService) CloseShared() error { return nil }
-
 type fakeSpeedTester struct {
 	latencyResult  speedtest.LatencyResult
 	latencyErr     error

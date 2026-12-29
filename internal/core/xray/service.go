@@ -16,7 +16,6 @@ import (
 	// Registers all proxies/transports; without these the core rejects configs
 	// with "proxy not registered".
 	_ "github.com/xtls/xray-core/main/distro/all"
-	_ "github.com/xtls/xray-core/main/json"
 )
 
 // XrayService builds scan configs and runs them on the embedded Xray core.
@@ -41,9 +40,6 @@ type XrayService interface {
 	// Start starts a config on the Xray core and returns the running
 	// instance. The caller closes the instance.
 	Start(ctx context.Context, config *Config) (Instance, error)
-
-	// CloseShared releases process-global transport state shared by all instances.
-	CloseShared() error
 }
 
 // Instance is a running Xray instance.
@@ -150,10 +146,6 @@ func (s *xrayService) Start(ctx context.Context, config *Config) (Instance, erro
 	}
 
 	return instance, nil
-}
-
-func (s *xrayService) CloseShared() error {
-	return shared.CloseAll()
 }
 
 func validateConfigShape(config *Config) error {

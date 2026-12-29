@@ -222,14 +222,23 @@ func TestXrayDefaultsDesktopMidValues(t *testing.T) {
 	if cfg.Workers != 16 {
 		t.Errorf("Workers = %d, want 16", cfg.Workers)
 	}
-	if cfg.ConnectivityTestType != Both {
-		t.Errorf("ConnectivityTestType = %v, want Both", cfg.ConnectivityTestType)
+	if cfg.ConnectivityTestType != DownloadSpeedOnly {
+		t.Errorf("ConnectivityTestType = %v, want DownloadSpeedOnly", cfg.ConnectivityTestType)
 	}
-	if cfg.MinDownloadSpeed != 100 {
-		t.Errorf("MinDownloadSpeed = %d, want 100", cfg.MinDownloadSpeed)
+	if cfg.MinDownloadSpeed != 0 {
+		t.Errorf("MinDownloadSpeed = %d, want 0", cfg.MinDownloadSpeed)
 	}
-	if cfg.MinUploadSpeed != 50 {
-		t.Errorf("MinUploadSpeed = %d, want 50", cfg.MinUploadSpeed)
+	if cfg.MinUploadSpeed != 0 {
+		t.Errorf("MinUploadSpeed = %d, want 0", cfg.MinUploadSpeed)
+	}
+	if cfg.SpeedTestDownloadTimeout != NewDurationMS(6*time.Second) {
+		t.Errorf("SpeedTestDownloadTimeout = %v, want 6s", cfg.SpeedTestDownloadTimeout)
+	}
+	if cfg.SpeedTestUploadTimeout != NewDurationMS(4*time.Second) {
+		t.Errorf("SpeedTestUploadTimeout = %v, want 4s", cfg.SpeedTestUploadTimeout)
+	}
+	if cfg.SpeedTestConcurrency != 4 {
+		t.Errorf("SpeedTestConcurrency = %d, want 4", cfg.SpeedTestConcurrency)
 	}
 	if cfg.PreScanType != "tcp" {
 		t.Errorf("PreScanType = %q, want %q", cfg.PreScanType, "tcp")

@@ -54,7 +54,9 @@ func DefaultXrayConfig(log *logger.Logger) XrayConfig {
 // xrayBase holds fields shared across every platform/tier.
 func xrayBase() XrayConfig {
 	return XrayConfig{
-		ConnectivityTestType:      Both,
+		ConnectivityTestType:      DownloadSpeedOnly,
+		MinDownloadSpeed:          0,
+		MinUploadSpeed:            0,
 		OutputPrefix:              "xray_",
 		PreScanType:               "tcp",
 		DynamicPort:               false,
@@ -62,39 +64,37 @@ func xrayBase() XrayConfig {
 		SpeedTestUploadSize:       256,
 		WarmUpSkip:                128,
 		SpeedTestMinSlopeDuration: NewDurationMS(300 * time.Millisecond),
-		SpeedTestDownloadTimeout:  NewDurationMS(10 * time.Second),
-		SpeedTestUploadTimeout:    NewDurationMS(10 * time.Second),
-		SpeedTestConcurrency:      2,
+		SpeedTestDownloadTimeout:  NewDurationMS(6 * time.Second),
+		SpeedTestUploadTimeout:    NewDurationMS(4 * time.Second),
+		SpeedTestConcurrency:      4,
 	}
 }
 
 var xrayDefaults = map[Platform]map[Tier]XrayConfig{
 	Server: {
-		Low:  withXray(xrayBase(), 16, 50, 25, 2*time.Second, 128, 2),
-		Mid:  withXray(xrayBase(), 32, 100, 50, 2*time.Second, 256, 3),
-		High: withXray(xrayBase(), 64, 200, 100, 2*time.Second, 512, 3),
+		Low:  withXray(xrayBase(), 16, 2*time.Second, 128, 2),
+		Mid:  withXray(xrayBase(), 32, 2*time.Second, 256, 3),
+		High: withXray(xrayBase(), 64, 2*time.Second, 512, 3),
 	},
 	Desktop: {
-		Low:  withXray(xrayBase(), 8, 50, 25, 3*time.Second, 64, 2),
-		Mid:  withXray(xrayBase(), 16, 100, 50, 2*time.Second, 128, 3),
-		High: withXray(xrayBase(), 32, 150, 75, 2*time.Second, 256, 3),
+		Low:  withXray(xrayBase(), 8, 3*time.Second, 64, 2),
+		Mid:  withXray(xrayBase(), 16, 2*time.Second, 128, 3),
+		High: withXray(xrayBase(), 32, 2*time.Second, 256, 3),
 	},
 	Android: {
-		Low:  withXray(xrayBase(), 4, 20, 10, 3*time.Second, 32, 2),
-		Mid:  withXray(xrayBase(), 8, 50, 25, 2*time.Second, 64, 3),
-		High: withXray(xrayBase(), 16, 80, 40, 2*time.Second, 128, 3),
+		Low:  withXray(xrayBase(), 4, 3*time.Second, 32, 2),
+		Mid:  withXray(xrayBase(), 8, 2*time.Second, 64, 3),
+		High: withXray(xrayBase(), 16, 2*time.Second, 128, 3),
 	},
 }
 
 func withXray(
 	base XrayConfig,
-	workers, minDownloadSpeed, minUploadSpeed int,
+	workers int,
 	timeout time.Duration,
 	maxConcurrentDials, dialMaxAttempts int,
 ) XrayConfig {
 	base.Workers = workers
-	base.MinDownloadSpeed = minDownloadSpeed
-	base.MinUploadSpeed = minUploadSpeed
 	base.Timeout = NewDurationMS(timeout)
 	base.MaxConcurrentDials = maxConcurrentDials
 	base.DialMaxAttempts = dialMaxAttempts

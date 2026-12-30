@@ -111,9 +111,9 @@ func (m *Model) saveTargetFileCmd(srcPath, filename string) tea.Cmd {
 func (m *Model) openFilePicker() tea.Cmd {
 	return picker.OpenFilePickerCmd(
 		m.session.Env(),
-		"Select Target File (.txt)",
+		"Select Target File (.txt) or (.csv)",
 		"",
-		[]string{".txt"},
+		[]string{".txt", ".csv"},
 		m.handleFileSelect,
 	)
 }

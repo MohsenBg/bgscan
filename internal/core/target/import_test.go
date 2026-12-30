@@ -78,7 +78,6 @@ func TestImport_MapPath_DedupesAndMasks(t *testing.T) {
 		"1.1.1.1,0,,1",
 		"1.1.1.1/32,0,,1",
 		"2.2.2.2,0,,0",
-		"invalid-ip,0,,1",
 	})
 
 	result, err := Import(context.Background(), src, "mylist", ImportOptions{
@@ -306,7 +305,7 @@ func TestImport_NoValidTargets(t *testing.T) {
 	setBaseDir(t)
 
 	src := filepath.Join(t.TempDir(), "src.csv")
-	writeTestCSV(t, src, []string{"not-a-target"})
+	writeTestCSV(t, src, []string{"# no targets here", ""})
 
 	_, err := Import(context.Background(), src, "mylist", DefaultImportOptions())
 	if err == nil || !strings.Contains(err.Error(), "no valid targets") {
@@ -366,11 +365,11 @@ func TestCountAll_DomainCountsAsOne(t *testing.T) {
 	}
 }
 
-// TestImport_AcceptsFlexibleInput: import accepts the short row forms that ParseInputRecord allows.
+// TestImport_AcceptsFlexibleInput: import accepts the short row forms that ParseCSVInputRecord allows.
 func TestImport_AcceptsFlexibleInput(t *testing.T) {
 	setBaseDir(t)
 
-	src := filepath.Join(t.TempDir(), "plain.txt")
+	src := filepath.Join(t.TempDir(), "plain.csv")
 	writeTestCSV(t, src, []string{
 		"1.1.1.1",
 		"2.2.2.2,0",
@@ -400,6 +399,104 @@ func TestImport_AcceptsFlexibleInput(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotDomains, wantDomains) {
 		t.Fatalf("domain import mismatch\ngot:  %#v\nwant: %#v", gotDomains, wantDomains)
+	}
+}
+
+// TestImport_TXT_Mixed: a plain-text list supports IPs, IPv6 ports, domains,
+// URLs, comments, and duplicate removal.
+func TestImport_TXT_Mixed(t *testing.T) {
+	setBaseDir(t)
+
+	src := filepath.Join(t.TempDir(), "src.txt")
+	writeTestCSV(t, src, []string{
+		"# comment",
+		"// comment",
+		"1.1.1.1",
+		"1.1.1.1",
+		"10.0.0.1/24",
+		"2001:db8::1",
+		"[2001:db8::1]:443",
+		"http://1.1.1.2:8080/a",
+		"example.com",
+		"https://example.com:8443/path",
+	})
+
+	result, err := Import(context.Background(), src, "txtmixed", DefaultImportOptions())
+	if err != nil {
+		t.Fatalf("Import() error = %v", err)
+	}
+	if result.IPs != 5 || result.Domains != 2 {
+		t.Fatalf("Import() result = %+v, want 5 IPs and 2 domains", result)
+	}
+
+	gotIPs := readAllCSV(t, mustTargetPath(t, "txtmixed", KindIP))
+	wantIPs := []Row{
+		{IP: mustPrefix(t, "1.1.1.1/32"), Enable: true},
+		{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
+		{IP: mustPrefix(t, "2001:db8::1/128"), Enable: true},
+		{IP: mustPrefix(t, "2001:db8::1/128"), Port: 443, Enable: true},
+		{IP: mustPrefix(t, "1.1.1.2/32"), Port: 8080, RequestURI: "/a", Enable: true},
+	}
+	if !reflect.DeepEqual(gotIPs, wantIPs) {
+		t.Fatalf("IP import mismatch\ngot:  %#v\nwant: %#v", gotIPs, wantIPs)
+	}
+
+	gotDomains := readAllCSV(t, mustTargetPath(t, "txtmixed", KindDomain))
+	wantDomains := []Row{
+		{Kind: KindDomain, Domain: "example.com", Enable: true},
+		{Kind: KindDomain, Domain: "example.com", Port: 8443, RequestURI: "/path", Enable: true},
+	}
+	if !reflect.DeepEqual(gotDomains, wantDomains) {
+		t.Fatalf("domain import mismatch\ngot:  %#v\nwant: %#v", gotDomains, wantDomains)
+	}
+}
+
+// TestImport_TXT_ReportsInvalidLine: invalid TXT rows fail with their source line.
+func TestImport_TXT_ReportsInvalidLine(t *testing.T) {
+	setBaseDir(t)
+
+	src := filepath.Join(t.TempDir(), "bad.txt")
+	writeTestCSV(t, src, []string{
+		"# comment",
+		"1.1.1.1",
+		"bad target",
+		"2.2.2.2",
+	})
+
+	_, err := Import(context.Background(), src, "bad", DefaultImportOptions())
+	if err == nil {
+		t.Fatal("Import() error = nil, want line error")
+	}
+	if !strings.Contains(err.Error(), "line 3") || !strings.Contains(err.Error(), "bad target") {
+		t.Fatalf("Import() error = %q, want line 3 and bad target", err)
+	}
+	if Exists("bad", KindIP) || Exists("bad", KindDomain) {
+		t.Fatal("failed import must not publish destination files")
+	}
+}
+
+// TestImport_CSV_ReportsInvalidLine: invalid CSV rows fail with their source line.
+func TestImport_CSV_ReportsInvalidLine(t *testing.T) {
+	setBaseDir(t)
+
+	src := filepath.Join(t.TempDir(), "bad.csv")
+	writeTestCSV(t, src, []string{
+		"# comment",
+		"",
+		"1.1.1.1,0,,1",
+		"not-a-target,0,,1",
+		"2.2.2.2,0,,1",
+	})
+
+	_, err := Import(context.Background(), src, "badcsv", DefaultImportOptions())
+	if err == nil {
+		t.Fatal("Import() error = nil, want line error")
+	}
+	if !strings.Contains(err.Error(), "line 4") || !strings.Contains(err.Error(), "not-a-target") {
+		t.Fatalf("Import() error = %q, want line 4 and invalid row", err)
+	}
+	if Exists("badcsv", KindIP) || Exists("badcsv", KindDomain) {
+		t.Fatal("failed import must not publish destination files")
 	}
 }
 

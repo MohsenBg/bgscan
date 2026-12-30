@@ -88,6 +88,30 @@ func StreamCSV(path string, cfg CSVConfig, handler func([]string) error) error {
 // The offsets come from the raw file, so a caller can seek straight back to a
 // record later.
 func StreamCSVWithOffset(path string, cfg CSVConfig, handler func(record []string, offset int64) error) error {
+	return streamCSVWithOffset(path, cfg, false,
+		func(record []string, offset, _ int64) error {
+			return handler(record, offset)
+		},
+	)
+}
+
+// StreamCSVWithOffsetStrict is StreamCSVWithOffset that returns an error on
+// the first malformed record instead of skipping it. The handler also
+// receives the physical source line where the record starts.
+func StreamCSVWithOffsetStrict(
+	path string,
+	cfg CSVConfig,
+	handler func(record []string, offset, line int64) error,
+) error {
+	return streamCSVWithOffset(path, cfg, true, handler)
+}
+
+func streamCSVWithOffset(
+	path string,
+	cfg CSVConfig,
+	strict bool,
+	handler func(record []string, offset, line int64) error,
+) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open csv file: %w", err)
@@ -98,11 +122,13 @@ func StreamCSVWithOffset(path string, cfg CSVConfig, handler func(record []strin
 	}()
 
 	br := bufio.NewReader(f)
-	var currentByteOffset int64 = 0
+	var currentByteOffset int64
+	var lineNo int64
 
 	if cfg.HasHeader {
 		header, err := br.ReadBytes('\n')
 		currentByteOffset += int64(len(header))
+		lineNo++
 
 		if err != nil && err != io.EOF {
 			return fmt.Errorf("read csv header: %w", err)
@@ -117,6 +143,7 @@ func StreamCSVWithOffset(path string, cfg CSVConfig, handler func(record []strin
 
 		lineBytes, err := br.ReadBytes('\n')
 		currentByteOffset += int64(len(lineBytes))
+		lineNo++
 
 		if err != nil && err != io.EOF {
 			return fmt.Errorf("read line bytes error: %w", err)
@@ -134,15 +161,18 @@ func StreamCSVWithOffset(path string, cfg CSVConfig, handler func(record []strin
 		cr := csv.NewReader(sr)
 		applyReaderConfig(cr, cfg)
 
-		record, err := cr.Read()
-		if err != nil {
-			if err == io.EOF {
+		record, parseErr := cr.Read()
+		if parseErr != nil {
+			if parseErr == io.EOF {
 				break
+			}
+			if strict {
+				return fmt.Errorf("line %d: %q: %w", lineNo, line, parseErr)
 			}
 			continue
 		}
 
-		if err := handler(record, lineOffset); err != nil {
+		if err := handler(record, lineOffset, lineNo); err != nil {
 			if err == io.EOF {
 				break
 			}

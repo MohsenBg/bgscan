@@ -2,6 +2,7 @@ package target
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/MohsenBg/bgscan/internal/core/fileutil"
 )
@@ -29,12 +30,27 @@ func ReadCSV(path string, fn func(Row, int64) error) error {
 }
 
 // ReadImportCSV streams a user-supplied import list, accepting the older
-// column counts and skipping rows that do not parse.
+// column counts. A row that does not parse stops the import with its line.
 func ReadImportCSV(path string, fn func(Row, int64) error) error {
-	return fileutil.StreamCSVWithOffset(path, csvConfig, func(rec []string, offset int64) error {
-		row, err := ParseInputRecord(rec)
+	return fileutil.StreamCSVWithOffsetStrict(path, csvConfig, func(rec []string, offset, line int64) error {
+		row, err := ParseCSVInputRecord(rec)
 		if err != nil {
+			return fmt.Errorf("line %d: %q: %w", line, strings.Join(rec, ","), err)
+		}
+		return fn(row, offset)
+	})
+}
+
+func ReadImportTXT(path string, fn func(Row, int64) error) error {
+	lineNo := 0
+	return fileutil.StreamTXTWithOffset(path, func(line string, offset int64) error {
+		lineNo++
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
 			return nil
+		}
+		row, err := parseTXTLine(line)
+		if err != nil {
+			return fmt.Errorf("line %d: %q: %w", lineNo, line, err)
 		}
 		return fn(row, offset)
 	})

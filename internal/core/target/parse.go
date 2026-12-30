@@ -2,6 +2,7 @@ package target
 
 import (
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -76,7 +77,7 @@ func ParseTargetRecord(rec []string) (Target, error) {
 	return row.ToTarget()
 }
 
-// ParseInputRecord parses a user-supplied row.
+// ParseCSVInputRecord parses a user-supplied row.
 //
 // Stored target lists use ParseRecord and always carry four columns. Import is
 // more forgiving because people paste plain IPs and older exports:
@@ -85,7 +86,7 @@ func ParseTargetRecord(rec []string) (Target, error) {
 //	value,enable        -> value,0,,enable
 //	value,port,enable   -> value,port,,enable
 //	value,port,uri,enable
-func ParseInputRecord(rec []string) (Row, error) {
+func ParseCSVInputRecord(rec []string) (Row, error) {
 	switch len(rec) {
 	case 1:
 		return ParseRecord([]string{rec[0], "", "", "1"})
@@ -111,4 +112,74 @@ func parseEnable(raw string) (int, bool) {
 		return 0, false
 	}
 	return enable, true
+}
+
+func parseTXTLine(line string) (Row, error) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return Row{}, fmt.Errorf("empty line")
+	}
+
+	if ip, port, hasPort, err := netutil.ParseIPOrCIDRPort(line); err == nil {
+		var p uint16
+		if hasPort {
+			p = port
+		}
+		return Row{IP: ip, Port: p, Kind: KindIP, Enable: true}, nil
+	}
+
+	raw := line
+	if !netutil.HasScheme(raw) {
+		raw = "https://" + raw
+	}
+	u, err := netutil.NormalizeURL(raw)
+	if err != nil {
+		return Row{}, err
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return Row{}, fmt.Errorf("userinfo, query and fragment are not allowed: %q", line)
+	}
+
+	var port uint16
+	if s := u.Port(); s != "" {
+		n, err := strconv.ParseUint(s, 10, 16)
+		if err != nil || n == 0 {
+			return Row{}, fmt.Errorf("invalid port %q", s)
+		}
+		port = uint16(n)
+	}
+
+	path := netutil.NormalizePath(u.EscapedPath())
+	if path == "/" {
+		path = ""
+	}
+	if err := netutil.ValidatePath(path); err != nil {
+		return Row{}, err
+	}
+
+	host := u.Hostname()
+	if addr, err := netip.ParseAddr(host); err == nil {
+		bits := 32
+		if addr.Is6() {
+			bits = 128
+		}
+		return Row{
+			IP:         netip.PrefixFrom(addr, bits),
+			Port:       port,
+			RequestURI: path,
+			Kind:       KindIP,
+			Enable:     true,
+		}, nil
+	}
+
+	if err := netutil.ValidateDomain(host); err != nil {
+		return Row{}, err
+	}
+	return Row{
+		Port:       port,
+		RequestURI: path,
+		Domain:     host,
+		Kind:       KindDomain,
+		Enable:     true,
+	}, nil
 }

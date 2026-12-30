@@ -235,3 +235,39 @@ func TestHasScheme(t *testing.T) {
 		})
 	}
 }
+
+// TestNormalizeURL covers host normalization and IPv6/port preservation.
+func TestNormalizeURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		raw      string
+		wantHost string
+		wantPath string
+		wantErr  bool
+	}{
+		{"https://example.com:8443/path", "example.com:8443", "/path", false},
+		{"https://example.com", "example.com", "", false},
+		{"http://1.2.3.4:8080/a", "1.2.3.4:8080", "/a", false},
+		{"https://[2001:db8::1]/x", "[2001:db8::1]", "/x", false},
+		{"https://[2001:db8::1]:443/x", "[2001:db8::1]:443", "/x", false},
+		{"https:///missing-host", "", "", true},
+	}
+
+	for _, tt := range tests {
+		u, err := NormalizeURL(tt.raw)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("NormalizeURL(%q) error = %v, wantErr %v", tt.raw, err, tt.wantErr)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if u.Host != tt.wantHost || u.Path != tt.wantPath {
+			t.Errorf(
+				"NormalizeURL(%q) host/path = %q/%q, want %q/%q",
+				tt.raw, u.Host, u.Path, tt.wantHost, tt.wantPath,
+			)
+		}
+	}
+}

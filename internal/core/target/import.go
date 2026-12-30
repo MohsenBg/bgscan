@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/MohsenBg/bgscan/internal/core/fileutil"
 )
@@ -137,9 +138,13 @@ func Import(ctx context.Context, srcPath, name string, option ImportOptions) (Im
 // splitSource reads the import file once, masks IP prefixes, and writes IP
 // and domain rows to their separate temp files.
 func splitSource(ctx context.Context, srcPath, ipTmp, domainTmp string, split *ImportResult) error {
+	read := ReadImportCSV
+	if strings.EqualFold(filepath.Ext(srcPath), ".txt") {
+		read = ReadImportTXT
+	}
 	return WriteCSV(ipTmp, func(writeIP func(Row) error) error {
 		return WriteCSV(domainTmp, func(writeDomain func(Row) error) error {
-			return ReadImportCSV(srcPath, func(row Row, _ int64) error {
+			return read(srcPath, func(row Row, _ int64) error {
 				if err := ctx.Err(); err != nil {
 					return fmt.Errorf("context cancelled: %w", err)
 				}

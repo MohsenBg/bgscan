@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -274,4 +275,40 @@ func ValidatePath(path string) error {
 	}
 
 	return nil
+}
+
+func NormalizeURL(raw string) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL: %w", err)
+	}
+
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("missing hostname")
+	}
+
+	host := u.Hostname()
+
+	// Don't apply IDNA to IP addresses.
+	if ip, err := netip.ParseAddr(host); err != nil {
+		host, err = idna.Lookup.ToASCII(host)
+		if err != nil {
+			return nil, fmt.Errorf("invalid domain: %w", err)
+		}
+	} else {
+		host = ip.String()
+	}
+
+	// Preserve the original port.
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
+	}
+
+	return u, nil
 }

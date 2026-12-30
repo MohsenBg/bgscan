@@ -133,3 +133,46 @@ func TestParseIPOrCIDR(t *testing.T) {
 		}
 	}
 }
+
+// TestParseIPOrCIDRPort covers IP/CIDR parsing with optional IPv4/IPv6 ports.
+func TestParseIPOrCIDRPort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		raw      string
+		wantIP   string
+		wantPort uint16
+		wantHas  bool
+		wantErr  bool
+	}{
+		{"1.2.3.4", "1.2.3.4/32", 0, false, false},
+		{"1.2.3.4:8080", "1.2.3.4/32", 8080, true, false},
+		{"10.0.0.5/24", "10.0.0.0/24", 0, false, false},
+		{"10.0.0.5/24:8443", "10.0.0.0/24", 8443, true, false},
+		{"2001:db8::1", "2001:db8::1/128", 0, false, false},
+		{"[2001:db8::1]:443", "2001:db8::1/128", 443, true, false},
+		{"[2001:db8::1]", "2001:db8::1/128", 0, false, false},
+		{"1.2.3.4:99999", "", 0, false, true},
+		{"1.2.3.4:bad", "", 0, false, true},
+		{"[2001:db8::1", "", 0, false, true},
+		{"", "", 0, false, true},
+		{"example.com:80", "", 0, false, true},
+	}
+
+	for _, tt := range tests {
+		got, port, hasPort, err := ParseIPOrCIDRPort(tt.raw)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("ParseIPOrCIDRPort(%q) error = %v, wantErr %v", tt.raw, err, tt.wantErr)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if got.String() != tt.wantIP || port != tt.wantPort || hasPort != tt.wantHas {
+			t.Errorf(
+				"ParseIPOrCIDRPort(%q) = (%s, %d, %v), want (%s, %d, %v)",
+				tt.raw, got, port, hasPort, tt.wantIP, tt.wantPort, tt.wantHas,
+			)
+		}
+	}
+}

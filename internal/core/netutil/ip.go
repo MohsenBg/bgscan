@@ -60,6 +60,79 @@ func ParseIPOrCIDR(raw string) (netip.Prefix, bool) {
 	return netip.Prefix{}, false
 }
 
+func ParseIPOrCIDRPort(raw string) (netip.Prefix, uint16, bool, error) {
+	raw = strings.TrimSpace(raw)
+
+	if raw == "" {
+		return netip.Prefix{}, 0, false, fmt.Errorf("empty input")
+	}
+
+	var host string
+	var port uint16
+	var hasPort bool
+
+	// Bracketed IPv6, optionally with a port.
+	if strings.HasPrefix(raw, "[") {
+		end := strings.LastIndexByte(raw, ']')
+		if end == -1 {
+			return netip.Prefix{}, 0, false, fmt.Errorf("missing closing bracket")
+		}
+
+		host = raw[1:end]
+		suffix := raw[end+1:]
+
+		if suffix != "" {
+			if !strings.HasPrefix(suffix, ":") || len(suffix) == 1 {
+				return netip.Prefix{}, 0, false, fmt.Errorf("invalid port")
+			}
+
+			p, err := strconv.ParseUint(suffix[1:], 10, 16)
+			if err != nil {
+				return netip.Prefix{}, 0, false, fmt.Errorf("invalid port: %w", err)
+			}
+
+			port = uint16(p)
+			hasPort = true
+		}
+	} else {
+		// First check bare IP and CIDR.
+		if prefix, err := netip.ParsePrefix(raw); err == nil {
+			return prefix.Masked(), 0, false, nil
+		}
+
+		if addr, err := netip.ParseAddr(raw); err == nil {
+			return netip.PrefixFrom(addr, addr.BitLen()), 0, false, nil
+		}
+
+		// IPv4 or IPv4 CIDR with port.
+		i := strings.LastIndexByte(raw, ':')
+		if i == -1 {
+			return netip.Prefix{}, 0, false, fmt.Errorf("invalid IP or CIDR")
+		}
+
+		host = raw[:i]
+
+		p, err := strconv.ParseUint(raw[i+1:], 10, 16)
+		if err != nil {
+			return netip.Prefix{}, 0, false, fmt.Errorf("invalid port: %w", err)
+		}
+
+		port = uint16(p)
+		hasPort = true
+	}
+
+	// Parse the IP or CIDR portion.
+	if prefix, err := netip.ParsePrefix(host); err == nil {
+		return prefix.Masked(), port, hasPort, nil
+	}
+
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return netip.PrefixFrom(addr, addr.BitLen()), port, hasPort, nil
+	}
+
+	return netip.Prefix{}, 0, false, fmt.Errorf("invalid IP or CIDR: %q", host)
+}
+
 // Loopback returns the loopback address matching the family of addr:
 // ::1 for IPv6 (including IPv4-mapped IPv6), 127.0.0.1 otherwise.
 func Loopback(addr netip.Addr) netip.Addr {

@@ -110,3 +110,56 @@ func TestStreamCSVWithOffset_HonorsHeader(t *testing.T) {
 		t.Fatalf("offset = %d, want %d", offsets[0], wantOffset)
 	}
 }
+
+// TestStreamCSVWithOffsetStrict_ReportsMalformedLine checks the strict reader
+// stops at the first malformed CSV line and reports its physical line.
+func TestStreamCSVWithOffsetStrict_ReportsMalformedLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "strict-offset.csv")
+
+	content := "# comment\n1.1.1.1,0,,1\n\n\"bad\n2.2.2.2,0,,1\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var lines []int64
+	var offsets []int64
+	err := StreamCSVWithOffsetStrict(path, CSVConfig{}, func(rec []string, offset, line int64) error {
+		lines = append(lines, line)
+		offsets = append(offsets, offset)
+		return nil
+	})
+	if err == nil {
+		t.Fatal("StreamCSVWithOffsetStrict() error = nil, want line error")
+	}
+	if !strings.Contains(err.Error(), "line 4") {
+		t.Fatalf("error = %q, want line 4", err)
+	}
+	if len(lines) != 1 || lines[0] != 2 {
+		t.Fatalf("handled lines = %v, want [2]", lines)
+	}
+	if want := int64(len("# comment\n")); offsets[0] != want {
+		t.Fatalf("offset = %d, want %d", offsets[0], want)
+	}
+}
+
+// TestStreamCSVWithOffsetStrict_PassesLineNumbers checks skipped comment and
+// blank lines do not hide the physical line of later records.
+func TestStreamCSVWithOffsetStrict_PassesLineNumbers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lines.csv")
+
+	if err := os.WriteFile(path, []byte("# c\na,b\n\nc,d\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var lines []int64
+	err := StreamCSVWithOffsetStrict(path, CSVConfig{}, func(_ []string, _, line int64) error {
+		lines = append(lines, line)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamCSVWithOffsetStrict: %v", err)
+	}
+	if len(lines) != 2 || lines[0] != 2 || lines[1] != 4 {
+		t.Fatalf("lines = %v, want [2 4]", lines)
+	}
+}

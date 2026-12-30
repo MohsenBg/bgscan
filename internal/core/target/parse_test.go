@@ -194,8 +194,8 @@ func TestParseRecord(t *testing.T) {
 	}
 }
 
-// TestParseInputRecord: ParseInputRecord fills the missing fields of short import rows.
-func TestParseInputRecord(t *testing.T) {
+// TestParseCSVInputRecord: ParseCSVInputRecord fills the missing fields of short import rows.
+func TestParseCSVInputRecord(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -240,18 +240,121 @@ func TestParseInputRecord(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := ParseInputRecord(tt.input)
+			got, err := ParseCSVInputRecord(tt.input)
 			if err != nil {
-				t.Fatalf("ParseInputRecord() error = %v", err)
+				t.Fatalf("ParseCSVInputRecord() error = %v", err)
 			}
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("ParseInputRecord() = %#v, want %#v", got, tt.want)
+				t.Fatalf("ParseCSVInputRecord() = %#v, want %#v", got, tt.want)
 			}
 		})
 	}
 
-	if _, err := ParseInputRecord([]string{"a", "b", "c", "d", "e"}); err == nil {
-		t.Fatal("ParseInputRecord() accepted five fields")
+	if _, err := ParseCSVInputRecord([]string{"a", "b", "c", "d", "e"}); err == nil {
+		t.Fatal("ParseCSVInputRecord() accepted five fields")
+	}
+}
+
+// TestParseTXTLine: parseTXTLine accepts IPs/CIDRs, IPv6 ports, and HTTP(S) URLs.
+func TestParseTXTLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		line    string
+		want    Row
+		wantErr bool
+	}{
+		{
+			name: "IPv4",
+			line: "1.2.3.4",
+			want: Row{IP: mustPrefix(t, "1.2.3.4/32"), Enable: true},
+		},
+		{
+			name: "IPv4WithPort",
+			line: "1.2.3.4:8080",
+			want: Row{IP: mustPrefix(t, "1.2.3.4/32"), Port: 8080, Enable: true},
+		},
+		{
+			name: "CIDR",
+			line: "10.0.0.5/24",
+			want: Row{IP: mustPrefix(t, "10.0.0.0/24"), Enable: true},
+		},
+		{
+			name: "CIDRWithPort",
+			line: "10.0.0.5/24:8443",
+			want: Row{IP: mustPrefix(t, "10.0.0.0/24"), Port: 8443, Enable: true},
+		},
+		{
+			name: "IPv6",
+			line: "2001:db8::1",
+			want: Row{IP: mustPrefix(t, "2001:db8::1/128"), Enable: true},
+		},
+		{
+			name: "IPv6WithPort",
+			line: "[2001:db8::1]:443",
+			want: Row{IP: mustPrefix(t, "2001:db8::1/128"), Port: 443, Enable: true},
+		},
+		{
+			name: "Domain",
+			line: "example.com",
+			want: Row{Kind: KindDomain, Domain: "example.com", Enable: true},
+		},
+		{
+			name: "DomainWithPort",
+			line: "example.com:8443",
+			want: Row{Kind: KindDomain, Domain: "example.com", Port: 8443, Enable: true},
+		},
+		{
+			name: "DomainWithPath",
+			line: "example.com/path",
+			want: Row{Kind: KindDomain, Domain: "example.com", RequestURI: "/path", Enable: true},
+		},
+		{
+			name: "HTTPSURL",
+			line: "https://example.com:8443/path",
+			want: Row{Kind: KindDomain, Domain: "example.com", Port: 8443, RequestURI: "/path", Enable: true},
+		},
+		{
+			name: "IPv4URL",
+			line: "http://1.2.3.4:8080/a",
+			want: Row{IP: mustPrefix(t, "1.2.3.4/32"), Port: 8080, RequestURI: "/a", Enable: true},
+		},
+		{
+			name:    "UserinfoRejected",
+			line:    "https://user:pass@example.com",
+			wantErr: true,
+		},
+		{
+			name:    "QueryRejected",
+			line:    "https://example.com/?a=1",
+			wantErr: true,
+		},
+		{
+			name:    "FragmentRejected",
+			line:    "https://example.com/#section",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid",
+			line:    "not a target",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseTXTLine(tt.line)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseTXTLine(%q) error = %v, wantErr %v", tt.line, err, tt.wantErr)
+			}
+			if err == nil && !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("parseTXTLine(%q) = %#v, want %#v", tt.line, got, tt.want)
+			}
+		})
 	}
 }
 

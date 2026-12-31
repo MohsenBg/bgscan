@@ -65,7 +65,7 @@ func xrayBase() XrayConfig {
 		WarmUpSkip:                128,
 		SpeedTestMinSlopeDuration: NewDurationMS(300 * time.Millisecond),
 		SpeedTestDownloadTimeout:  NewDurationMS(6 * time.Second),
-		SpeedTestUploadTimeout:    NewDurationMS(4 * time.Second),
+		SpeedTestUploadTimeout:    NewDurationMS(8 * time.Second),
 		SpeedTestConcurrency:      4,
 	}
 }

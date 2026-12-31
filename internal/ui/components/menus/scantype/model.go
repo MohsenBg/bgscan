@@ -125,18 +125,19 @@ func (m *Model) open(mode ScanType) tea.Cmd {
 		scn, err := m.createScanner(mode, m.input)
 		if err != nil {
 			m.session.Env().Log.Error("Failed to create %s scanner: %v", mode, err)
-			return m.errorCmd("scanner error", err.Error())
+			return m.errorCmd("scanner error", err.Error())()
 		}
-
-		// The scanner screen owns the scanner after the handoff, so
-		// OnClose must not close it.
-		m.closeScanner = false
+		
 		scnUi, err := scannerUi.New(m.session, scn)
 		if err != nil {
 			m.session.Env().Log.Error("Failed to create %s scanner ui: %v", mode, err)
-			return m.errorCmd("scanner error", err.Error())
+			return m.errorCmd("scanner error", err.Error())()
 		}
-
+		
+	    // The scanner screen owns the scanner after the handoff, so
+		// OnClose must not close it.
+		m.closeScanner = false
+			
 		return ui.OpenComponentCmd(scnUi)()
 	}
 }

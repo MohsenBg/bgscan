@@ -290,17 +290,17 @@ func columnsForResult(schema result.ResultSchema) ([]table.ColumnDef, error) {
 	switch schema.Name {
 	case icmpprobe.Name:
 		return []table.ColumnDef{
-			{Title: "Target", Width: 60, ColumnType: table.ColumnHost},
+			{Title: "Target", Width: 55, ColumnType: table.ColumnHost},
 			{Title: "Latency", Width: 10, ColumnType: table.ColumnDuration},
-			{Title: "Resolved From", Width: 20},
+			{Title: "Resolved From", Width: 15},
 			{Title: "Tries", Width: 10},
 			{Title: "Mode", Width: 10},
 		}, nil
 
 	case tcpprobe.Name:
 		return []table.ColumnDef{
-			{Title: "Target", Width: 60, ColumnType: table.ColumnHost},
-			{Title: "Latency", Width: 10, ColumnType: table.ColumnDuration},
+			{Title: "Target", Width: 55, ColumnType: table.ColumnHost},
+			{Title: "Latency", Width: 15, ColumnType: table.ColumnDuration},
 			{Title: "Resolved From", Width: 20},
 			{Title: "Tries", Width: 10},
 		}, nil

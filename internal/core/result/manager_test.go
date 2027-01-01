@@ -143,7 +143,9 @@ func TestWriter_FlushErrorFailsByDefault(t *testing.T) {
 		if err := os.Chmod(dir, 0o000); err != nil {
 			t.Fatalf("chmod dir: %v", err)
 		}
-		defer os.Chmod(dir, 0o755)
+		defer func() {
+			_ = os.Chmod(dir, 0o755)
+		}()
 	}
 
 	// Add another result and try to flush - should fail because directory is inaccessible

@@ -83,7 +83,11 @@ func (s *session) timedPost(ctx context.Context, n int64) (time.Duration, error)
 	if err != nil {
 		return 0, transferError(ctx, "upload", err)
 	}
-	defer resp.Body.Close()
+
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {

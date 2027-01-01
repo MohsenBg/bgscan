@@ -201,10 +201,10 @@ func TestSetOutboundAddress_Errors(t *testing.T) {
 			errContains: "no peer endpoint",
 		},
 		{
-			name:        "invalid IP",
+			name:        "invalid address",
 			in:          map[string]any{"protocol": "vless", "settings": map[string]any{"address": "example.com"}},
 			invalidIP:   true,
-			errContains: "invalid IP",
+			errContains: "invalid address",
 		},
 	}
 
@@ -312,7 +312,7 @@ func TestApplyOutboundTemplate(t *testing.T) {
 	}
 }
 
-// TestApplyOutboundTemplate_InvalidIP: a bad address is rejected before the template changes.
+// TestApplyOutboundTemplate_InvalidIP: an empty address is rejected before the template changes.
 func TestApplyOutboundTemplate_InvalidIP(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "template.json")
@@ -324,10 +324,10 @@ func TestApplyOutboundTemplate_InvalidIP(t *testing.T) {
 	// The zero netip.Addr is the only invalid value the type can carry.
 	_, err := applyOutboundTemplate(path, "", 0)
 	if err == nil {
-		t.Fatal("expected invalid IP error")
+		t.Fatal("expected invalid address error")
 	}
-	if !strings.Contains(err.Error(), "invalid IP") {
-		t.Fatalf("error = %v, want invalid IP message", err)
+	if !strings.Contains(err.Error(), "invalid address") {
+		t.Fatalf("error = %v, want invalid address message", err)
 	}
 }
 

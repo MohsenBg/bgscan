@@ -15,6 +15,7 @@ import (
 	"github.com/MohsenBg/bgscan/internal/core/fileutil"
 	"github.com/MohsenBg/bgscan/internal/logger"
 	libxray "github.com/xtls/libxray/share"
+	"golang.org/x/net/idna"
 )
 
 // isProxyProtocol reports whether the protocol dials a real remote server.
@@ -104,12 +105,19 @@ func requireReplaceableAddress(outbound map[string]any) error {
 }
 
 func setOutboundAddress(outbound map[string]any, addr string, port uint16) error {
+	addr = strings.TrimSpace(addr)
 	if addr == "" {
-		return errors.New("invalid IP: address is empty")
+		return errors.New("invalid address: address is empty")
 	}
-	// Validate that addr is a valid IP address.
+
+	// Accept IP addresses or domain names.
 	if _, err := netip.ParseAddr(addr); err != nil {
-		return fmt.Errorf("invalid IP: %w", err)
+		ascii, err := idna.Lookup.ToASCII(addr)
+		if err != nil {
+			return fmt.Errorf("invalid address: %w", err)
+		}
+
+		addr = ascii
 	}
 
 	locs, err := outboundAddressLocations(outbound)

@@ -18,7 +18,7 @@ type XrayConfig struct {
 	WarmUpSkip                int              `toml:"warm_up_skip" comment:"Download bytes ignored before the slope clock starts, in KB. Range: 0-262143."`
 	SpeedTestMinSlopeDuration DurationMS       `toml:"speed_test_min_slope_duration" comment:"Minimum speed-test measurement window, in ms. Range: 100-5000."`
 	SpeedTestDownloadTimeout  DurationMS       `toml:"speed_test_download_timeout" comment:"Max time for a download speed test, in ms. Range: 100-60000."`
-	SpeedTestUploadTimeout    DurationMS       `toml:"speed_test_upload_timeout" comment:"Max time for an upload speed test, in ms. Range: 100-60000."`
+	SpeedTestUploadTimeout    DurationMS       `toml:"speed_test_upload_timeout" comment:"Max time for an upload speed test, in ms. Range: 4000-60000."`
 	SpeedTestConcurrency      int              `toml:"speed_test_concurrency" comment:"Max speed tests (download/upload) running at once across workers. Range: 1-16."`
 	OutputPrefix              string           `toml:"output_prefix" comment:"Filename prefix for result files."`
 	PreScanType               string           `toml:"pre_scan_type" comment:"Pre-scan test before Xray: tcp, icmp, http, or none (skip pre-scan)."`

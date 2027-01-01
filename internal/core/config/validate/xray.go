@@ -45,6 +45,7 @@ const (
 const (
 	MinXrayTimeout                   = 100 * time.Millisecond
 	MaxXrayTimeout                   = 60 * time.Second
+	MinXrayUploadTimeout             = 4 * time.Second
 	MinXraySpeedTestMinSlopeDuration = 100 * time.Millisecond
 	MaxXraySpeedTestMinSlopeDuration = 5 * time.Second
 )
@@ -141,7 +142,7 @@ func ValidateXray(cfg config.XrayConfig) map[Field]error {
 	if err := checkDuration(
 		"SpeedTestUploadTimeout",
 		cfg.SpeedTestUploadTimeout.Duration(),
-		MinXrayTimeout,
+		MinXrayUploadTimeout,
 		MaxXrayTimeout,
 	); err != nil {
 		errs[FieldSpeedTestUploadTimeout] = err
@@ -321,7 +322,7 @@ func NormalizeXray(cfg *config.XrayConfig) []Warning {
 	fixDurationMS(
 		"SpeedTestUploadTimeout",
 		&cfg.SpeedTestUploadTimeout,
-		MinXrayTimeout,
+		MinXrayUploadTimeout,
 		MaxXrayTimeout,
 		def.SpeedTestUploadTimeout,
 		&warns,

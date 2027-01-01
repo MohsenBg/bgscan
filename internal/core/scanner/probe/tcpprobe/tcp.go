@@ -145,8 +145,8 @@ func (p *TCPProbe) Run(ctx context.Context, t target.Target) (result.Result, err
 		}
 
 		resolvedFrom := ""
-		if t.IsDomain() && t.Addr().IsValid() {
-			resolvedFrom = t.Addr().String()
+		if t.IsResolved() {
+			resolvedFrom = t.Domain()
 		}
 
 		return TCPResult{

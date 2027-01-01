@@ -95,10 +95,10 @@ func TestTCPResultToRecord(t *testing.T) {
 					Target:  target.NewIPTarget(mustAddr(t, "203.0.113.5"), 443, ""),
 					Latency: 23 * time.Millisecond,
 				},
-				ResolvedFrom: "198.51.100.9",
+				ResolvedFrom: "example.com",
 				Tries:        4,
 			},
-			want: []string{"203.0.113.5/32", "443", "", "1", "23.00ms", "198.51.100.9", "4"},
+			want: []string{"203.0.113.5/32", "443", "", "1", "23.00ms", "example.com", "4"},
 		},
 		{
 			name: "empty resolvedFrom becomes dash",
@@ -181,13 +181,13 @@ func TestParseTCPResult(t *testing.T) {
 	}{
 		{
 			name:   "valid resolved record",
-			record: []string{"192.0.2.1", "8443", "/probe", "1", "25ms", "93.184.216.34", "3"},
+			record: []string{"192.0.2.1", "8443", "/probe", "1", "25ms", "example.com", "3"},
 			want: TCPResult{
 				BaseResult: probe.BaseResult{
 					Target:  target.NewIPTarget(netip.MustParseAddr("192.0.2.1"), 8443, "/probe"),
 					Latency: 25 * time.Millisecond,
 				},
-				ResolvedFrom: "93.184.216.34",
+				ResolvedFrom: "example.com",
 				Tries:        3,
 			},
 		},

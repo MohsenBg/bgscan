@@ -21,8 +21,8 @@ var Schema = result.ResultSchema{
 // TCPResult represents the outcome of a single TCP handshake probe.
 type TCPResult struct {
 	probe.BaseResult
-	// ResolvedFrom holds the address a domain target resolved to, empty for
-	// direct IP targets or unresolved domains.
+	// ResolvedFrom holds the source domain for a resolved IP target,
+	// empty for direct IP targets.
 	ResolvedFrom string
 	Tries        int // Number of connection attempts made.
 }

@@ -234,8 +234,8 @@ func TestXrayDefaultsDesktopMidValues(t *testing.T) {
 	if cfg.SpeedTestDownloadTimeout != NewDurationMS(6*time.Second) {
 		t.Errorf("SpeedTestDownloadTimeout = %v, want 6s", cfg.SpeedTestDownloadTimeout)
 	}
-	if cfg.SpeedTestUploadTimeout != NewDurationMS(4*time.Second) {
-		t.Errorf("SpeedTestUploadTimeout = %v, want 4s", cfg.SpeedTestUploadTimeout)
+	if cfg.SpeedTestUploadTimeout != NewDurationMS(8*time.Second) {
+		t.Errorf("SpeedTestUploadTimeout = %v, want 8s", cfg.SpeedTestUploadTimeout)
 	}
 	if cfg.SpeedTestConcurrency != 4 {
 		t.Errorf("SpeedTestConcurrency = %d, want 4", cfg.SpeedTestConcurrency)

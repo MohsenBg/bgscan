@@ -74,8 +74,9 @@ func TestICMPResult_ToRecord(t *testing.T) {
 			Target:  mustTarget(t, "192.0.2.1"),
 			Latency: 25 * time.Millisecond,
 		},
-		Tries: 3,
-		Mode:  "raw",
+		ResolvedFrom: "example.com",
+		Tries:        3,
+		Mode:         "raw",
 	}
 
 	got := r.ToRecord()
@@ -85,6 +86,7 @@ func TestICMPResult_ToRecord(t *testing.T) {
 		"",
 		"1",
 		"25.00ms",
+		"example.com",
 		"3",
 		"raw",
 	}
@@ -119,6 +121,7 @@ func TestICMPResult_ToRecord_DefaultTries(t *testing.T) {
 		"",
 		"1",
 		"10.00ms",
+		"-",
 		"1",
 		"udp",
 	}
@@ -165,7 +168,7 @@ func TestICMPResult_Score(t *testing.T) {
 func TestParseICMPResult_MinimalRecord(t *testing.T) {
 	t.Parallel()
 
-	rec := []string{"203.0.113.10", "0", "", "1", "23ms", "1", ""}
+	rec := []string{"203.0.113.10", "0", "", "1", "23ms", "-", "1", ""}
 
 	got, err := parseICMPResult(rec)
 	if err != nil {
@@ -182,6 +185,9 @@ func TestParseICMPResult_MinimalRecord(t *testing.T) {
 	if r.Latency != 23*time.Millisecond {
 		t.Fatalf("Latency = %v, want %v", r.Latency, 23*time.Millisecond)
 	}
+	if r.ResolvedFrom != "" {
+		t.Fatalf("ResolvedFrom = %q, want empty", r.ResolvedFrom)
+	}
 	if r.Tries != 1 {
 		t.Fatalf("Tries = %d, want %d", r.Tries, 1)
 	}
@@ -194,7 +200,7 @@ func TestParseICMPResult_MinimalRecord(t *testing.T) {
 func TestParseICMPResult_FullRecord(t *testing.T) {
 	t.Parallel()
 
-	rec := []string{"203.0.113.11", "0", "", "1", "42ms", "4", "udp"}
+	rec := []string{"203.0.113.11", "0", "", "1", "42ms", "example.com", "4", "udp"}
 
 	got, err := parseICMPResult(rec)
 	if err != nil {
@@ -205,8 +211,8 @@ func TestParseICMPResult_FullRecord(t *testing.T) {
 	if r.Target.Addr() != mustAddr(t, "203.0.113.11") {
 		t.Fatalf("Target.Addr() = %v, want %v", r.Target.Addr(), mustAddr(t, "203.0.113.11"))
 	}
-	if r.Latency != 42*time.Millisecond || r.Tries != 4 || r.Mode != "udp" {
-		t.Fatalf("parsed = %+v, want latency=42ms tries=4 mode=udp", r)
+	if r.Latency != 42*time.Millisecond || r.ResolvedFrom != "example.com" || r.Tries != 4 || r.Mode != "udp" {
+		t.Fatalf("parsed = %+v, want latency=42ms resolved=example.com tries=4 mode=udp", r)
 	}
 }
 
@@ -214,7 +220,7 @@ func TestParseICMPResult_FullRecord(t *testing.T) {
 func TestParseICMPResult_RoundsLatencyToMilliseconds(t *testing.T) {
 	t.Parallel()
 
-	rec := []string{"203.0.113.12", "0", "", "1", "1500us", "1", ""}
+	rec := []string{"203.0.113.12", "0", "", "1", "1500us", "-", "1", ""}
 
 	got, err := parseICMPResult(rec)
 	if err != nil {
@@ -229,7 +235,7 @@ func TestParseICMPResult_RoundsLatencyToMilliseconds(t *testing.T) {
 func TestParseICMPResult_MinimumLatencyIsOneMillisecond(t *testing.T) {
 	t.Parallel()
 
-	rec := []string{"203.0.113.13", "0", "", "1", "200us", "1", ""}
+	rec := []string{"203.0.113.13", "0", "", "1", "200us", "-", "1", ""}
 
 	got, err := parseICMPResult(rec)
 	if err != nil {
@@ -245,7 +251,7 @@ func TestParseICMPResult_TriesMinimumIsOne(t *testing.T) {
 	t.Parallel()
 
 	for _, tries := range []string{"0", "-3"} {
-		rec := []string{"203.0.113.14", "0", "", "1", "5ms", tries, "raw"}
+		rec := []string{"203.0.113.14", "0", "", "1", "5ms", "-", tries, "raw"}
 
 		got, err := parseICMPResult(rec)
 		if err != nil {
@@ -267,8 +273,9 @@ func TestParseICMPResult_InvalidRecords(t *testing.T) {
 	}{
 		{"zero fields", []string{}},
 		{"short record", []string{"203.0.113.10", "0", "", "1", "10ms"}},
-		{"invalid latency", []string{"203.0.113.16", "0", "", "1", "not-a-duration", "1", ""}},
-		{"invalid tries", []string{"203.0.113.17", "0", "", "1", "10ms", "NaN", "udp"}},
+		{"old fixed layout rejected", []string{"203.0.113.15", "0", "", "1", "10ms", "1", "raw"}},
+		{"invalid latency", []string{"203.0.113.16", "0", "", "1", "not-a-duration", "-", "1", ""}},
+		{"invalid tries", []string{"203.0.113.17", "0", "", "1", "10ms", "-", "NaN", "udp"}},
 	}
 
 	for _, tt := range tests {
@@ -301,7 +308,7 @@ func TestSchema(t *testing.T) {
 func TestSchemaParser(t *testing.T) {
 	t.Parallel()
 
-	got, err := Schema.Parser([]string{"198.51.100.20", "0", "", "1", "8ms", "2", "raw"})
+	got, err := Schema.Parser([]string{"198.51.100.20", "0", "", "1", "8ms", "-", "2", "raw"})
 	if err != nil {
 		t.Fatalf("Schema.Parser() error = %v", err)
 	}
@@ -313,8 +320,8 @@ func TestSchemaParser(t *testing.T) {
 	if r.Target.Addr() != mustAddr(t, "198.51.100.20") {
 		t.Fatalf("Target.Addr() = %v, want %v", r.Target.Addr(), mustAddr(t, "198.51.100.20"))
 	}
-	if r.Latency != 8*time.Millisecond || r.Tries != 2 || r.Mode != "raw" {
-		t.Fatalf("parsed = %+v, want latency=8ms tries=2 mode=raw", r)
+	if r.Latency != 8*time.Millisecond || r.ResolvedFrom != "" || r.Tries != 2 || r.Mode != "raw" {
+		t.Fatalf("parsed = %+v, want latency=8ms resolved empty tries=2 mode=raw", r)
 	}
 }
 

@@ -300,9 +300,9 @@ func TestTCPProbeRunHonorsTargetPort(t *testing.T) {
 	}
 }
 
-// TestTCPProbeRunResolvedDomainRecordsAddr checks a resolved domain target
-// keeps its domain identity and records the address it was probed at.
-func TestTCPProbeRunResolvedDomainRecordsAddr(t *testing.T) {
+// TestTCPProbeRunResolvedDomainRecordsDomain checks a resolved domain target
+// is probed and saved as an IP target and remembers the domain it came from.
+func TestTCPProbeRunResolvedDomainRecordsDomain(t *testing.T) {
 	t.Parallel()
 
 	ln, targetPort := startTCPListener(t)
@@ -320,7 +320,7 @@ func TestTCPProbeRunResolvedDomainRecordsAddr(t *testing.T) {
 	}
 
 	addr := mustParseAddr(t, "127.0.0.1")
-	tgt := target.NewDomainTarget("example.com", targetPort, "").WithAddr(addr)
+	tgt := target.NewIPTarget(addr, targetPort, "").WithDomain("example.com")
 
 	got, err := p.Run(context.Background(), tgt)
 	if err != nil {
@@ -328,14 +328,17 @@ func TestTCPProbeRunResolvedDomainRecordsAddr(t *testing.T) {
 	}
 
 	res := got.(TCPResult)
-	if !res.Target.IsDomain() || res.Target.Domain() != "example.com" {
-		t.Fatalf("Target = %+v, want domain example.com", res.Target)
+	if !res.Target.IsIP() || !res.Target.IsResolved() || res.Target.Domain() != "example.com" {
+		t.Fatalf("Target = %+v, want resolved IP target from example.com", res.Target)
 	}
 	if res.Target.Addr() != addr {
 		t.Fatalf("Target.Addr() = %v, want %v", res.Target.Addr(), addr)
 	}
-	if res.ResolvedFrom != addr.String() {
-		t.Fatalf("ResolvedFrom = %q, want %q", res.ResolvedFrom, addr.String())
+	if res.ResolvedFrom != "example.com" {
+		t.Fatalf("ResolvedFrom = %q, want %q", res.ResolvedFrom, "example.com")
+	}
+	if got, want := res.Target.Value(), addr.String()+"/32"; got != want {
+		t.Fatalf("Target.Value() = %q, want %q", got, want)
 	}
 	if res.Target.Port() != targetPort {
 		t.Fatalf("Target.Port() = %d, want %d", res.Target.Port(), targetPort)

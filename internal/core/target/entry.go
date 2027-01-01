@@ -23,8 +23,8 @@ type Row struct {
 }
 
 // NewIPRow builds an IP row with the given enable state.
-func NewIPRow(ip netip.Prefix, enable bool) Row {
-	return Row{Kind: KindIP, IP: ip, Enable: enable}
+func NewIPRow(ip netip.Prefix, port uint16, enable bool) Row {
+	return Row{Kind: KindIP, IP: ip, Port: port, Enable: enable}
 }
 
 // NewDomainRow builds a domain row with the given enable state.

@@ -196,7 +196,7 @@ func parseTargetV1(rec []string) (target.Row, error) {
 		}
 		enable = value > 0
 	}
-	return target.NewIPRow(ip, enable), nil
+	return target.NewIPRow(ip, 0, enable), nil
 }
 
 // parseTargetV2 requires the canonical four columns.

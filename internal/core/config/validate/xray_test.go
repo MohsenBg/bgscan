@@ -316,6 +316,49 @@ func TestXrayConfig(t *testing.T) {
 			checkFixed:    func(t *testing.T, c *config.XrayConfig) {},
 		},
 		{
+			name: "SpeedTestUploadTimeout too low",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestUploadTimeout = config.NewDurationMS(MinXrayUploadTimeout - 2*time.Millisecond)
+			},
+			wantErrKeys:   []Field{FieldSpeedTestUploadTimeout},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestUploadTimeout != def.SpeedTestUploadTimeout {
+					t.Errorf(
+						"SpeedTestUploadTimeout = %v, want %v",
+						c.SpeedTestUploadTimeout,
+						def.SpeedTestUploadTimeout,
+					)
+				}
+			},
+		},
+		{
+			name: "SpeedTestUploadTimeout too high",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestUploadTimeout = config.NewDurationMS(MaxXrayTimeout + time.Second)
+			},
+			wantErrKeys:   []Field{FieldSpeedTestUploadTimeout},
+			wantWarnCount: 1,
+			checkFixed: func(t *testing.T, c *config.XrayConfig) {
+				if c.SpeedTestUploadTimeout != def.SpeedTestUploadTimeout {
+					t.Errorf(
+						"SpeedTestUploadTimeout = %v, want %v",
+						c.SpeedTestUploadTimeout,
+						def.SpeedTestUploadTimeout,
+					)
+				}
+			},
+		},
+		{
+			name: "SpeedTestUploadTimeout at minimum",
+			mutateCfg: func(c *config.XrayConfig) {
+				c.SpeedTestUploadTimeout = config.NewDurationMS(MinXrayUploadTimeout)
+			},
+			wantErrKeys:   nil,
+			wantWarnCount: 0,
+			checkFixed:    func(t *testing.T, c *config.XrayConfig) {},
+		},
+		{
 			name: "SpeedTestDownloadTimeout not above min slope duration",
 			mutateCfg: func(c *config.XrayConfig) {
 				c.SpeedTestDownloadTimeout = c.SpeedTestMinSlopeDuration
@@ -327,7 +370,8 @@ func TestXrayConfig(t *testing.T) {
 		{
 			name: "SpeedTestUploadTimeout not above min slope duration",
 			mutateCfg: func(c *config.XrayConfig) {
-				c.SpeedTestUploadTimeout = c.SpeedTestMinSlopeDuration
+				c.SpeedTestMinSlopeDuration = config.NewDurationMS(MaxXraySpeedTestMinSlopeDuration)
+				c.SpeedTestUploadTimeout = config.NewDurationMS(MinXrayUploadTimeout)
 			},
 			wantErrKeys:   []Field{FieldSpeedTestUploadTimeout},
 			wantWarnCount: 0,

@@ -113,4 +113,14 @@ func TestConfigValidate(t *testing.T) {
 	if err := bad.Validate(); err == nil {
 		t.Fatal("expected error when skip equals size")
 	}
+
+	badUpload := DefaultUploadConfig()
+	badUpload.Timeout = MinUploadTimeout - time.Second
+	if err := badUpload.Validate(); err == nil {
+		t.Fatal("expected error when upload timeout is below minimum")
+	}
+	badUpload.Timeout = MinUploadTimeout
+	if err := badUpload.Validate(); err != nil {
+		t.Fatalf("upload timeout at minimum should be valid: %v", err)
+	}
 }

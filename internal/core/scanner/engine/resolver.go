@@ -73,7 +73,7 @@ func (p *pipeline) prepareTargets(
 		return []target.Target{t}
 	}
 
-	if t.IsDomain() && !t.IsResolved() && kinds.IP() {
+	if t.IsDomain() && kinds.IP() {
 		addrs, err := p.resolver.LookupIP(ctx, t.Domain())
 		if err == nil && len(addrs) == 0 {
 			err = fmt.Errorf("resolve %q: no addresses", t.Domain())
@@ -84,10 +84,12 @@ func (p *pipeline) prepareTargets(
 			return nil
 		}
 
-		// Single-address resolution for now: keep the input target and the
-		// result identity 1:1. Fan-out to every address needs result keys
-		// to include the resolved address.
-		return []target.Target{t.WithAddr(addrs[0])}
+		targets := make([]target.Target, 0, len(addrs))
+
+		for _, ip := range addrs {
+			targets = append(targets, target.NewIPTarget(ip, t.Port(), t.URI()).WithDomain(t.Domain()))
+		}
+		return targets
 	}
 
 	exec.logIPError(t, fmt.Errorf("%w: %s", errTargetKindNotAccepted, t.Kind()))

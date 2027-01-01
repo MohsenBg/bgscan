@@ -296,8 +296,31 @@ func TestRun_IPv4_SuccessOnFirstTry(t *testing.T) {
 	if r.Mode != "udp" {
 		t.Errorf("Mode: got %q, want %q", r.Mode, "udp")
 	}
+	if r.ResolvedFrom != "" {
+		t.Errorf("ResolvedFrom: got %q, want empty", r.ResolvedFrom)
+	}
 	if fx.sock4.sentPackets() != 1 {
 		t.Errorf("expected 1 packet sent, got %d", fx.sock4.sentPackets())
+	}
+}
+
+// TestRun_ResolvedDomainRecordsDomain checks a resolved IP target keeps its
+// source domain in ResolvedFrom.
+func TestRun_ResolvedDomainRecordsDomain(t *testing.T) {
+	fx := newFixture(t, Options{Tries: 1}, true)
+
+	tgt := target.NewIPTarget(ipv4Addr(), 0, "").WithDomain("example.com")
+	res, err := fx.probe.Run(t.Context(), tgt)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	r := res.(ICMPResult)
+	if !r.Target.IsIP() || !r.Target.IsResolved() || r.Target.Domain() != "example.com" {
+		t.Errorf("Target: got %+v, want resolved IP target from example.com", r.Target)
+	}
+	if r.ResolvedFrom != "example.com" {
+		t.Errorf("ResolvedFrom: got %q, want %q", r.ResolvedFrom, "example.com")
 	}
 }
 

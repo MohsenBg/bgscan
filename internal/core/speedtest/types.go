@@ -246,12 +246,15 @@ func DefaultUploadConfig() UploadConfig {
 	}
 }
 
+// MinUploadTimeout is the minimum upload timeout accepted by UploadConfig.
+const MinUploadTimeout = 4 * time.Second
+
 func (c UploadConfig) Validate() error {
 	if c.Size <= 0 || c.Size > maxTestSize {
 		return fmt.Errorf("speedtest: upload Size must be 1 to %d bytes", maxTestSize)
 	}
-	if c.Timeout <= 4*time.Second {
-		return fmt.Errorf("speedtest: upload Timeout must be bigger than 4s")
+	if c.Timeout < MinUploadTimeout {
+		return fmt.Errorf("speedtest: upload Timeout must be at least 4s")
 	}
 	return nil
 }

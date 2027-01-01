@@ -90,16 +90,17 @@ func TestIPAddrsToAddrs(t *testing.T) {
 	}
 }
 
-// TestPrepareTargets_IPOnlyProbe checks IP targets pass, unresolved domains
-// resolve to one address-bearing target, and resolved domains pass through.
+// TestPrepareTargets_IPOnlyProbe checks IP targets pass and unresolved
+// domains fan out into resolved IP targets that keep the source domain.
 func TestPrepareTargets_IPOnlyProbe(t *testing.T) {
 	t.Parallel()
 
+	wantAddrs := []netip.Addr{
+		netip.MustParseAddr("93.184.216.34"),
+		netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946"),
+	}
 	resolver := &fakeResolver{addrs: map[string][]netip.Addr{
-		"example.com": {
-			netip.MustParseAddr("93.184.216.34"),
-			netip.MustParseAddr("2606:2800:220:1:248:1893:25c8:1946"),
-		},
+		"example.com": wantAddrs,
 	}}
 	p := newGatePipeline(resolver)
 	exec := newGateExecutor(probe.AcceptIP)
@@ -113,32 +114,28 @@ func TestPrepareTargets_IPOnlyProbe(t *testing.T) {
 		t.Fatal("resolver called for an IP target")
 	}
 
-	domainTarget := target.NewDomainTarget("example.com", 443, "")
+	domainTarget := target.NewDomainTarget("example.com", 443, "/a")
 	got = p.prepareTargets(p.ctx, exec, domainTarget)
-	if len(got) != 1 {
-		t.Fatalf("resolved targets = %d, want 1 (single address)", len(got))
+	if len(got) != len(wantAddrs) {
+		t.Fatalf("resolved targets = %d, want %d", len(got), len(wantAddrs))
 	}
-	if !got[0].IsResolved() || !got[0].IsDomain() {
-		t.Fatalf("resolved target: IsResolved=%v IsDomain=%v, want true/true",
-			got[0].IsResolved(), got[0].IsDomain())
-	}
-	if got[0].Addr() != netip.MustParseAddr("93.184.216.34") {
-		t.Fatalf("Addr() = %v, want first resolved address", got[0].Addr())
-	}
-	if got[0].Domain() != "example.com" {
-		t.Fatalf("Domain() = %q, want example.com", got[0].Domain())
+	for i, wantAddr := range wantAddrs {
+		if !got[i].IsIP() || !got[i].IsResolved() || got[i].IsDomain() {
+			t.Fatalf("resolved target %d: IsIP=%v IsResolved=%v IsDomain=%v, want true/true/false",
+				i, got[i].IsIP(), got[i].IsResolved(), got[i].IsDomain())
+		}
+		if got[i].Addr() != wantAddr {
+			t.Fatalf("target %d Addr() = %v, want %v", i, got[i].Addr(), wantAddr)
+		}
+		if got[i].Domain() != "example.com" {
+			t.Fatalf("target %d Domain() = %q, want example.com", i, got[i].Domain())
+		}
+		if got[i].Port() != 443 || got[i].URI() != "/a" {
+			t.Fatalf("target %d port/URI = %d/%q, want 443/%q", i, got[i].Port(), got[i].URI(), "/a")
+		}
 	}
 	if resolver.callCount() != 1 || resolver.hosts[0] != "example.com" {
 		t.Fatalf("resolver calls = %d hosts=%v, want 1/example.com", resolver.callCount(), resolver.hosts)
-	}
-
-	resolved := target.NewDomainTarget("example.com", 443, "").WithAddr(netip.MustParseAddr("93.184.216.34"))
-	got = p.prepareTargets(p.ctx, exec, resolved)
-	if len(got) != 1 || got[0] != resolved {
-		t.Fatalf("already-resolved target = %v, want unchanged", got)
-	}
-	if resolver.callCount() != 1 {
-		t.Fatal("resolver called for an already-resolved target")
 	}
 }
 
@@ -250,8 +247,10 @@ func TestPrepareInputFiltersAndResolves(t *testing.T) {
 	if got[0].Addr() != netip.MustParseAddr("1.2.3.4") || got[0].IsResolved() {
 		t.Fatalf("first target = %+v, want plain IP target", got[0])
 	}
-	if !got[1].IsResolved() || got[1].Addr() != netip.MustParseAddr("93.184.216.34") {
-		t.Fatalf("second target = %+v, want resolved domain", got[1])
+	if !got[1].IsIP() || !got[1].IsResolved() ||
+		got[1].Addr() != netip.MustParseAddr("93.184.216.34") ||
+		got[1].Domain() != "example.com" {
+		t.Fatalf("second target = %+v, want resolved IP from example.com", got[1])
 	}
 }
 
@@ -283,8 +282,8 @@ func TestRunScanWithChain_StreamingResolvesDomains(t *testing.T) {
 
 	select {
 	case tgt := <-seen:
-		if !tgt.IsResolved() || tgt.Addr() != netip.MustParseAddr("93.184.216.34") {
-			t.Fatalf("probe got %+v, want resolved target", tgt)
+		if !tgt.IsIP() || !tgt.IsResolved() || tgt.Addr() != netip.MustParseAddr("93.184.216.34") {
+			t.Fatalf("probe got %+v, want resolved IP target", tgt)
 		}
 		if tgt.Domain() != "example.com" {
 			t.Fatalf("probe target domain = %q, want example.com", tgt.Domain())

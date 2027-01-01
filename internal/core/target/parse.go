@@ -33,7 +33,7 @@ func ParseRecord(rec []string) (Row, error) {
 
 	var row Row
 	if ip, ok := netutil.ParseIPOrCIDR(raw); ok {
-		row = NewIPRow(ip, true)
+		row = NewIPRow(ip, 0, true)
 	} else {
 		if err := netutil.ValidateDomain(raw); err != nil {
 			return Row{}, fmt.Errorf("invalid domain %q: %w", raw, err)

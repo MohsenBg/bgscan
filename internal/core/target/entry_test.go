@@ -42,7 +42,7 @@ func TestNew(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NewIPRow(tt.ip, tt.enable)
+			got := NewIPRow(tt.ip, 0, tt.enable)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("NewIPRow() = %#v, want %#v", got, tt.want)
 			}

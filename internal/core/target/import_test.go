@@ -634,7 +634,7 @@ func TestCountIPRow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := countRow(NewIPRow(tt.in, true))
+			got := countRow(NewIPRow(tt.in, 0, true))
 			if got != tt.want {
 				t.Fatalf("countRow(%q) = %d, want %d", tt.in, got, tt.want)
 			}

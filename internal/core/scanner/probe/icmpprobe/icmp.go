@@ -358,13 +358,19 @@ func (p *ICMPProbe) Run(ctx context.Context, t target.Target) (result.Result, er
 			continue
 		}
 
+		resolvedFrom := ""
+		if t.IsResolved() {
+			resolvedFrom = t.Domain()
+		}
+
 		return ICMPResult{
 			BaseResult: probe.BaseResult{
 				Target:  t,
 				Latency: p.clock.Now().Sub(start),
 			},
-			Tries: i + 1,
-			Mode:  p.modeFor(ip),
+			ResolvedFrom: resolvedFrom,
+			Tries:        i + 1,
+			Mode:         p.modeFor(ip),
 		}, nil
 	}
 

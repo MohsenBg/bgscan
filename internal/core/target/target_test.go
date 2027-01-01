@@ -47,10 +47,10 @@ func TestTarget_States(t *testing.T) {
 		},
 		{
 			name:       "ResolvedDomain",
-			target:     NewDomainTarget("example.com", 443, "/a").WithAddr(ip),
-			wantDomain: true,
+			target:     NewIPTarget(ip, 443, "/a").WithDomain("example.com"),
+			wantIP:     true,
 			wantResolv: true,
-			wantHost:   "example.com",
+			wantHost:   "1.2.3.4",
 			wantDial:   "1.2.3.4",
 		},
 	}
@@ -88,11 +88,11 @@ func TestTarget_WithAddr(t *testing.T) {
 
 	resolved := base.WithAddr(ip)
 
-	if base.IsResolved() {
+	if base.Addr().IsValid() {
 		t.Fatal("WithAddr mutated the original target")
 	}
-	if !resolved.IsResolved() || !resolved.IsDomain() {
-		t.Fatalf("resolved target: IsResolved=%v IsDomain=%v, want true/true",
+	if resolved.IsResolved() || !resolved.IsDomain() {
+		t.Fatalf("resolved target: IsResolved=%v IsDomain=%v, want false/true",
 			resolved.IsResolved(), resolved.IsDomain())
 	}
 	if resolved.Addr() != ip {
@@ -100,6 +100,29 @@ func TestTarget_WithAddr(t *testing.T) {
 	}
 	if resolved.Domain() != "example.com" {
 		t.Errorf("Domain() = %q, want %q", resolved.Domain(), "example.com")
+	}
+}
+
+// TestTarget_WithDomain checks that WithDomain keeps IP kind and records the
+// source domain on a resolved target.
+func TestTarget_WithDomain(t *testing.T) {
+	t.Parallel()
+
+	base := NewIPTarget(netip.MustParseAddr("93.184.216.34"), 443, "/a")
+	resolved := base.WithDomain("example.com")
+
+	if base.IsResolved() {
+		t.Fatal("WithDomain mutated the original target")
+	}
+	if !resolved.IsIP() || !resolved.IsResolved() {
+		t.Fatalf("resolved target: IsIP=%v IsResolved=%v, want true/true",
+			resolved.IsIP(), resolved.IsResolved())
+	}
+	if resolved.Domain() != "example.com" {
+		t.Errorf("Domain() = %q, want example.com", resolved.Domain())
+	}
+	if got := resolved.Value(); got != "93.184.216.34/32" {
+		t.Errorf("Value() = %q, want 93.184.216.34/32", got)
 	}
 }
 

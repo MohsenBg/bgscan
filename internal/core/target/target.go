@@ -52,14 +52,15 @@ func (t Target) IsDomain() bool { return t.kind == KindDomain }
 // Kind returns the target's origin kind, KindIP or KindDomain.
 func (t Target) Kind() Kind { return t.kind }
 
-// IsResolved reports whether a domain target has been resolved to an address.
-func (t Target) IsResolved() bool { return t.kind == KindDomain && t.addr.IsValid() }
+// IsResolved reports whether an IP target was resolved from a domain name.
+func (t Target) IsResolved() bool { return t.kind == KindIP && t.Domain() != "" }
 
 // Addr returns the dialable address. The zero Addr (invalid) means the
 // target is a domain that has not been resolved yet.
 func (t Target) Addr() netip.Addr { return t.addr }
 
-// Domain returns the original domain name, or "" for an IP target.
+// Domain returns the original domain name: the domain for a domain target,
+// the source domain for a resolved IP target, or "" for a direct IP target.
 func (t Target) Domain() string { return t.domain }
 
 // URI returns the request URI column.
@@ -72,6 +73,12 @@ func (t Target) Port() uint16 { return t.port }
 // a resolution or probe supplies the address of a domain target.
 func (t Target) WithAddr(addr netip.Addr) Target {
 	t.addr = addr
+	return t
+}
+
+// WithDomain returns a copy of the target with its source domain set.
+func (t Target) WithDomain(domain string) Target {
+	t.domain = domain
 	return t
 }
 
